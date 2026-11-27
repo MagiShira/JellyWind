@@ -1,0 +1,206 @@
+namespace Jellywind;
+
+public record TrackInfo(
+    Guid Id,
+    string Name,
+    IReadOnlyList<string> Artists,
+    Guid? AlbumId,
+    string? Album,
+    string? AlbumArtist,
+    IReadOnlyList<string> Genres,
+    double RuntimeSeconds);
+
+public record Favorite(TrackInfo Track, DateTime? LastPlayed);
+
+public record Totals(int Plays, int Minutes, int Tracks, int Albums, int Artists, int Days, int LongestStreak);
+
+public record BusiestDay(DateOnly Date, int Minutes);
+
+public record RankedTrack(Guid Id, string Name, string Artist, Guid? AlbumId, int Plays, int Minutes);
+
+public record RankedAlbum(Guid Id, string Name, string Artist, int Plays, int Minutes);
+
+public record RankedArtist(string Name, int Plays, int Minutes);
+
+public record RankedGenre(string Name, int Plays, int Minutes);
+
+public record SkippedTrack(Guid Id, string Name, string Artist, Guid? AlbumId, int Skips, int Plays);
+
+public record FavoriteTrack(Guid Id, string Name, string Artist, Guid? AlbumId);
+
+public record Report(
+    int Year,
+    string UserName,
+    Totals Totals,
+    BusiestDay? BusiestDay,
+    int[] Months,
+    int[] Hours,
+    List<RankedTrack> TopTracks,
+    List<RankedAlbum> TopAlbums,
+    List<RankedArtist> TopArtists,
+    List<RankedGenre> TopGenres,
+    List<SkippedTrack> MostSkipped,
+    List<FavoriteTrack> ForgottenFavorites,
+    Totals? PreviousYear);
+
+/// <summary>Turns one user's Playback Reporting rows into a year-in-review report.</summary>
+public static class ReportBuilder
+{
+    private const int TopCount = 10;
+    private const double SkipSeconds = 30;
+
+    public static Report Build(
+        int year,
+        string userName,
+        TimeZoneInfo zone,
+        IReadOnlyList<Play> plays,
+        IReadOnlyList<Play> previousYearPlays,
+        Func<string, TrackInfo?> lookup,
+        IEnumerable<Favorite> favorites)
+    {
+        var listens = Resolve(plays, lookup, zone);
+        var known = listens.Where(l => l.Track is not null).ToList();
+
+        var monthSeconds = new double[12];
+        var hourSeconds = new double[24];
+        foreach (var listen in listens)
+        {
+            monthSeconds[listen.Local.Month - 1] += listen.Seconds;
+            hourSeconds[listen.Local.Hour] += listen.Seconds;
+        }
+
+        var byDay = listens
+            .GroupBy(l => DateOnly.FromDateTime(l.Local))
+            .Select(g => new BusiestDay(g.Key, Minutes(g.Sum(l => l.Seconds))))
+            .ToList();
+
+        var played = known.Select(l => l.Track!.Id).ToHashSet();
+
+        return new Report(
+            year,
+            userName,
+            TotalsOf(listens),
+            byDay.MaxBy(d => d.Minutes),
+            monthSeconds.Select(Minutes).ToArray(),
+            hourSeconds.Select(Minutes).ToArray(),
+            TopTracks(known),
+            TopAlbums(known),
+            TopArtists(known),
+            TopGenres(known),
+            MostSkipped(known),
+            favorites
+                .Where(f => !played.Contains(f.Track.Id))
+                .OrderByDescending(f => f.LastPlayed ?? DateTime.MinValue)
+                .Take(6)
+                .Select(f => new FavoriteTrack(f.Track.Id, f.Track.Name, ArtistName(f.Track), f.Track.AlbumId))
+                .ToList(),
+            previousYearPlays.Count == 0 ? null : TotalsOf(Resolve(previousYearPlays, lookup, zone)));
+    }
+
+    private sealed record Listen(TrackInfo? Track, DateTime Local, double Seconds, bool Skipped);
+
+    private static List<Listen> Resolve(IReadOnlyList<Play> plays, Func<string, TrackInfo?> lookup, TimeZoneInfo zone)
+    {
+        var cache = new Dictionary<string, TrackInfo?>();
+        return plays.Select(play =>
+        {
+            if (!cache.TryGetValue(play.ItemId, out var track))
+            {
+                track = lookup(play.ItemId);
+                cache[play.ItemId] = track;
+            }
+
+            // Playback Reporting over-counts paused or stalled sessions; never credit more than the track's length
+            double seconds = Math.Max(0, play.PlayDuration);
+            if (track is { RuntimeSeconds: > 0 })
+            {
+                seconds = Math.Min(seconds, track.RuntimeSeconds);
+            }
+
+            var skipped = seconds < SkipSeconds && (track is null || seconds < track.RuntimeSeconds / 2);
+            return new Listen(track, TimeZoneInfo.ConvertTime(play.DateCreated, zone).DateTime, seconds, skipped);
+        }).ToList();
+    }
+
+    private static Totals TotalsOf(List<Listen> listens)
+    {
+        var known = listens.Where(l => l.Track is not null && !l.Skipped).ToList();
+        var days = listens.Select(l => DateOnly.FromDateTime(l.Local)).Distinct().Order().ToList();
+        return new Totals(
+            listens.Count(l => !l.Skipped),
+            Minutes(listens.Sum(l => l.Seconds)),
+            known.Select(l => l.Track!.Id).Distinct().Count(),
+            known.Where(l => l.Track!.AlbumId is not null).Select(l => l.Track!.AlbumId).Distinct().Count(),
+            known.SelectMany(l => l.Track!.Artists).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+            days.Count,
+            LongestStreak(days));
+    }
+
+    private static int LongestStreak(List<DateOnly> sortedDays)
+    {
+        int longest = 0, current = 0;
+        DateOnly? previous = null;
+        foreach (var day in sortedDays)
+        {
+            current = previous?.AddDays(1) == day ? current + 1 : 1;
+            longest = Math.Max(longest, current);
+            previous = day;
+        }
+
+        return longest;
+    }
+
+    private static List<RankedTrack> TopTracks(List<Listen> known) =>
+        Rank(known.GroupBy(l => l.Track!.Id), g =>
+        {
+            var track = g.First().Track!;
+            return new RankedTrack(track.Id, track.Name, ArtistName(track), track.AlbumId, PlayCount(g), Minutes(g.Sum(l => l.Seconds)));
+        }, t => t.Minutes, t => t.Plays);
+
+    private static List<RankedAlbum> TopAlbums(List<Listen> known) =>
+        Rank(known.Where(l => l.Track!.AlbumId is not null).GroupBy(l => l.Track!.AlbumId!.Value), g =>
+        {
+            var track = g.First().Track!;
+            return new RankedAlbum(g.Key, track.Album ?? "Unknown album", track.AlbumArtist ?? ArtistName(track), PlayCount(g), Minutes(g.Sum(l => l.Seconds)));
+        }, a => a.Minutes, a => a.Plays);
+
+    private static List<RankedArtist> TopArtists(List<Listen> known) =>
+        Rank(
+            known.SelectMany(l => l.Track!.Artists.Select(a => (Artist: a, Listen: l))).GroupBy(x => x.Artist, StringComparer.OrdinalIgnoreCase),
+            g => new RankedArtist(
+                g.First().Artist,
+                g.Count(x => !x.Listen.Skipped),
+                Minutes(g.Sum(x => x.Listen.Seconds))),
+            a => a.Minutes,
+            a => a.Plays);
+
+    private static List<RankedGenre> TopGenres(List<Listen> known) =>
+        Rank(
+            known.SelectMany(l => l.Track!.Genres.Select(genre => (Genre: genre, Listen: l))).GroupBy(x => x.Genre, StringComparer.OrdinalIgnoreCase),
+            g => new RankedGenre(g.First().Genre, g.Count(x => !x.Listen.Skipped), Minutes(g.Sum(x => x.Listen.Seconds))),
+            genre => genre.Minutes,
+            genre => genre.Plays);
+
+    private static List<SkippedTrack> MostSkipped(List<Listen> known) =>
+        known.GroupBy(l => l.Track!.Id)
+            .Select(g =>
+            {
+                var track = g.First().Track!;
+                return new SkippedTrack(track.Id, track.Name, ArtistName(track), track.AlbumId, g.Count(l => l.Skipped), PlayCount(g));
+            })
+            .Where(t => t.Skips >= 2)
+            .OrderByDescending(t => t.Skips)
+            .ThenBy(t => t.Plays)
+            .Take(5)
+            .ToList();
+
+    private static List<T> Rank<TKey, TSource, T>(IEnumerable<IGrouping<TKey, TSource>> groups, Func<IGrouping<TKey, TSource>, T> project, Func<T, int> primary, Func<T, int> secondary) =>
+        groups.Select(project).Where(x => primary(x) > 0 || secondary(x) > 0).OrderByDescending(primary).ThenByDescending(secondary).Take(TopCount).ToList();
+
+    private static int PlayCount(IEnumerable<Listen> listens) => listens.Count(l => !l.Skipped);
+
+    private static string ArtistName(TrackInfo track) =>
+        track.Artists.Count > 0 ? string.Join(", ", track.Artists) : track.AlbumArtist ?? "Unknown artist";
+
+    private static int Minutes(double seconds) => (int)Math.Round(seconds / 60);
+}

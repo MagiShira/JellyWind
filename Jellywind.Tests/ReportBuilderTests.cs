@@ -1,0 +1,126 @@
+using Xunit;
+
+namespace Jellywind.Tests;
+
+public class ReportBuilderTests
+{
+    private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+
+    private static readonly TrackInfo Song = Track("Song", ["Artist A"], 200, ["Rock"]);
+    private static readonly TrackInfo Duet = Track("Duet", ["Artist A", "Artist B"], 180, ["Pop", "Rock"]);
+    private static readonly TrackInfo Filler = Track("Filler", ["Artist C"], 240, ["Pop"]);
+
+    [Fact]
+    public void RanksByListeningTimeAndCreditsEveryArtist()
+    {
+        var report = Build(
+            [
+                At(Song, "2025-03-01T10:00:00Z", 200),
+                At(Song, "2025-03-01T11:00:00Z", 200),
+                At(Duet, "2025-03-02T10:00:00Z", 180),
+                At(Filler, "2025-03-03T10:00:00Z", 240),
+            ]);
+
+        Assert.Equal(["Song", "Filler", "Duet"], report.TopTracks.Select(t => t.Name));
+        Assert.Equal(2, report.TopTracks[0].Plays);
+        Assert.Equal(["Artist A", "Artist C", "Artist B"], report.TopArtists.Select(a => a.Name));
+        Assert.Equal(["Rock", "Pop"], report.TopGenres.Select(g => g.Name));
+        Assert.Equal(4, report.Totals.Plays);
+        Assert.Equal(3, report.Totals.Artists);
+        Assert.Equal(14, report.Totals.Minutes);
+    }
+
+    [Fact]
+    public void ShortPlaysAreSkipsAndDurationsAreCappedAtTrackLength()
+    {
+        var report = Build(
+            [
+                At(Filler, "2025-05-01T10:00:00Z", 5),
+                At(Filler, "2025-05-01T10:01:00Z", 0),
+                At(Filler, "2025-05-01T10:02:00Z", 240),
+                At(Song, "2025-05-01T10:10:00Z", 3600),
+            ]);
+
+        var skipped = Assert.Single(report.MostSkipped);
+        Assert.Equal(("Filler", 2, 1), (skipped.Name, skipped.Skips, skipped.Plays));
+        Assert.Equal(2, report.Totals.Plays);
+        Assert.Equal(7, report.Totals.Minutes);
+    }
+
+    [Fact]
+    public void BucketsUseTheListenersTimeZone()
+    {
+        // 23:30 UTC on Dec 31 is already Jan 1, 00:30 in Berlin
+        var report = Build([At(Song, "2024-12-31T23:30:00Z", 120), At(Song, "2025-01-02T12:00:00Z", 120)]);
+
+        Assert.Equal(4, report.Months[0]);
+        Assert.Equal(2, report.Hours[0]);
+        Assert.Equal(2, report.Hours[13]);
+        Assert.Equal(2, report.Totals.Days);
+        Assert.Equal(2, report.Totals.LongestStreak); // Jan 1 + Jan 2 locally; only 1 in UTC
+    }
+
+    [Fact]
+    public void CountsStreaksAndBusiestDay()
+    {
+        var report = Build(
+            [
+                At(Song, "2025-07-01T12:00:00Z", 200),
+                At(Song, "2025-07-02T12:00:00Z", 200),
+                At(Song, "2025-07-03T12:00:00Z", 200),
+                At(Song, "2025-07-03T13:00:00Z", 200),
+                At(Song, "2025-07-10T12:00:00Z", 200),
+            ]);
+
+        Assert.Equal(3, report.Totals.LongestStreak);
+        Assert.Equal(new DateOnly(2025, 7, 3), report.BusiestDay!.Date);
+    }
+
+    [Fact]
+    public void UnknownItemsCountTowardTotalsButNotRankings()
+    {
+        var report = Build([At(Song, "2025-02-01T12:00:00Z", 200), new Play(1, "deleted", "?", DateTimeOffset.Parse("2025-02-02T12:00:00Z"), 300, "", "", "")]);
+
+        Assert.Equal(2, report.Totals.Plays);
+        Assert.Equal(8, report.Totals.Minutes);
+        Assert.Single(report.TopTracks);
+    }
+
+    [Fact]
+    public void ForgottenFavoritesAreFavoritesNotPlayedThisYear()
+    {
+        var favorites = new[]
+        {
+            new Favorite(Song, new DateTime(2025, 3, 1)),
+            new Favorite(Filler, new DateTime(2023, 1, 1)),
+            new Favorite(Duet, new DateTime(2024, 6, 1)),
+        };
+
+        var report = Build([At(Song, "2025-03-01T12:00:00Z", 200)], favorites: favorites);
+
+        Assert.Equal(["Duet", "Filler"], report.ForgottenFavorites.Select(f => f.Name));
+    }
+
+    [Fact]
+    public void ComparesWithPreviousYearOnlyWhenThereIsData()
+    {
+        Assert.Null(Build([At(Song, "2025-02-01T12:00:00Z", 200)]).PreviousYear);
+
+        var report = Build([At(Song, "2025-02-01T12:00:00Z", 200)], previous: [At(Duet, "2024-02-01T12:00:00Z", 180)]);
+
+        Assert.Equal(1, report.PreviousYear!.Plays);
+        Assert.Equal(2, report.PreviousYear.Artists);
+    }
+
+    private static Report Build(Play[] plays, Play[]? previous = null, Favorite[]? favorites = null)
+    {
+        var tracks = new[] { Song, Duet, Filler }.ToDictionary(t => t.Id.ToString("N"));
+        return ReportBuilder.Build(2025, "alice", Berlin, plays, previous ?? [], id => tracks.GetValueOrDefault(id), favorites ?? []);
+    }
+
+    private static TrackInfo Track(string name, string[] artists, double seconds, string[] genres) =>
+        new(Guid.NewGuid(), name, artists, Guid.NewGuid(), name + " album", artists[0], genres, seconds);
+
+    private static Play At(TrackInfo track, string utc, long seconds) =>
+        new(0, track.Id.ToString("N"), track.Name, DateTimeOffset.Parse(utc), seconds, "device", "client", "DirectPlay");
+}
