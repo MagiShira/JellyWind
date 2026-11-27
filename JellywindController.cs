@@ -1,0 +1,224 @@
+using System.ComponentModel.DataAnnotations;
+using System.Net.Mime;
+using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Entities;
+using MediaBrowser.Common.Configuration;
+using MediaBrowser.Common.Plugins;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Net;
+using MediaBrowser.Model.Plugins;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.StaticFiles;
+using AudioItem = MediaBrowser.Controller.Entities.Audio.Audio;
+
+namespace Jellywind;
+
+public record PlaybackReportingStatus(
+    bool Installed,
+    string? Version,
+    string? Status,
+    int? RetentionMonths,
+    bool UserIgnored,
+    DateTimeOffset? EarliestPlay);
+
+public record OfflineImportResult(int Received, int Inserted, int Rejected);
+
+[ApiController]
+[Route("Jellywind")]
+public class JellywindController(
+    IApplicationPaths appPaths,
+    IAuthorizationContext authContext,
+    IPluginManager pluginManager,
+    IConfigurationManager configManager,
+    ILibraryManager libraryManager,
+    IUserDataManager userDataManager) : ControllerBase
+{
+    private static readonly Guid PlaybackReportingId = new("5c534381-91a3-43cb-907a-35aa02eb9d2c");
+    private static readonly FileExtensionContentTypeProvider ContentTypes = new();
+    private const int MaxOfflinePlays = 5000;
+
+    private PlaybackActivity Db => new(Path.Combine(appPaths.DataPath, "playback_reporting.db"));
+
+    [HttpGet]
+    [HttpGet("{file}")]
+    [AllowAnonymous]
+    public IActionResult GetFile(string? file)
+    {
+        if (string.IsNullOrEmpty(file) && !Request.Path.Value!.EndsWith('/'))
+        {
+            // the page loads its files relatively, so it has to live at "Jellywind/"
+            return Redirect(Request.PathBase + Request.Path + "/" + Request.QueryString);
+        }
+
+        var name = "web/" + (string.IsNullOrEmpty(file) ? "index.html" : file);
+        var stream = typeof(Plugin).Assembly.GetManifestResourceStream(name);
+        if (stream is null)
+        {
+            return NotFound();
+        }
+
+        if (!ContentTypes.TryGetContentType(name, out var contentType))
+        {
+            contentType = MediaTypeNames.Application.Octet;
+        }
+
+        return File(stream, contentType);
+    }
+
+    [HttpGet("Report")]
+    [Authorize]
+    public async Task<ActionResult<Report>> GetReport([FromQuery, Required] int year, [FromQuery] string? timeZone)
+    {
+        var db = Db;
+        if (!db.Exists)
+        {
+            return NoPlaybackReporting();
+        }
+
+        var auth = await authContext.GetAuthorizationInfo(Request);
+        if (auth.User is not { } user)
+        {
+            return NoUser();
+        }
+
+        var zone = FindZone(timeZone);
+        var start = YearStart(year, zone);
+        var end = YearStart(year + 1, zone);
+
+        var favorites = libraryManager.GetItemList(new InternalItemsQuery(user)
+            {
+                IncludeItemTypes = [BaseItemKind.Audio],
+                IsFavorite = true,
+                Recursive = true,
+            })
+            .OfType<AudioItem>()
+            .Select(track => new Favorite(ToTrackInfo(track), userDataManager.GetUserData(user, track)?.LastPlayedDate));
+
+        return ReportBuilder.Build(
+            year,
+            user.Username,
+            zone,
+            db.GetPlays(auth.UserId, start, end),
+            db.GetPlays(auth.UserId, YearStart(year - 1, zone), start),
+            id => Guid.TryParse(id, out var guid) && libraryManager.GetItemById(guid) is AudioItem track && track.IsVisible(user)
+                ? ToTrackInfo(track)
+                : null,
+            favorites);
+    }
+
+    [HttpGet("Status")]
+    [Authorize]
+    public async Task<ActionResult<PlaybackReportingStatus>> GetStatus()
+    {
+        var userId = (await authContext.GetAuthorizationInfo(Request)).UserId;
+        var plugin = pluginManager.Plugins
+            .Where(p => p.Id == PlaybackReportingId)
+            .OrderByDescending(p => p.Version)
+            .FirstOrDefault();
+        if (plugin is null)
+        {
+            return new PlaybackReportingStatus(false, null, null, null, false, null);
+        }
+
+        var db = Db;
+        var hasDb = db.Exists;
+        return new PlaybackReportingStatus(
+            true,
+            plugin.Version.ToString(),
+            plugin.Manifest.Status.ToString(),
+            plugin.Manifest.Status == PluginStatus.Active ? GetRetentionMonths() : null,
+            hasDb && db.IsUserIgnored(userId),
+            hasDb ? db.GetEarliestPlay(userId) : null);
+    }
+
+    [HttpPost("Plays/Offline")]
+    [Authorize]
+    public async Task<ActionResult<OfflineImportResult>> ImportOfflinePlays([FromBody, Required] List<OfflinePlay> plays)
+    {
+        if (plays.Count > MaxOfflinePlays)
+        {
+            return BadRequest($"At most {MaxOfflinePlays} plays per request.");
+        }
+
+        var db = Db;
+        if (!db.Exists)
+        {
+            return NoPlaybackReporting();
+        }
+
+        var auth = await authContext.GetAuthorizationInfo(Request);
+        if (auth.User is null)
+        {
+            return NoUser();
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var accepted = new List<OfflinePlay>();
+        foreach (var play in plays)
+        {
+            if (play.DateCreated > now
+                || libraryManager.GetItemById(play.ItemId) is not AudioItem track
+                || !track.IsVisible(auth.User))
+            {
+                continue;
+            }
+
+            var runtime = (long)TimeSpan.FromTicks(track.RunTimeTicks ?? 0).TotalSeconds;
+            accepted.Add(play with
+            {
+                ItemName = $"{string.Join(", ", track.Artists)} - {track.Name} ({track.Album})",
+                PlayDuration = play.PlayDuration > 0 ? Math.Min(play.PlayDuration, runtime) : runtime,
+                ClientName = Truncate(play.ClientName),
+                DeviceName = Truncate(play.DeviceName),
+            });
+        }
+
+        var inserted = db.AddOfflinePlays(auth.UserId, accepted);
+        return new OfflineImportResult(plays.Count, inserted, plays.Count - accepted.Count);
+    }
+
+    // API keys authenticate without a user, and every endpoint here is per-user
+    private BadRequestObjectResult NoUser() => BadRequest("This endpoint needs a user session, not an API key.");
+
+    private ObjectResult NoPlaybackReporting() =>
+        Problem("Playback Reporting database not found.", statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    private static TrackInfo ToTrackInfo(AudioItem track) => new(
+        track.Id,
+        track.Name,
+        track.Artists.Count > 0 ? track.Artists : track.AlbumArtists,
+        track.AlbumEntity?.Id,
+        track.Album,
+        track.AlbumArtists.FirstOrDefault(),
+        track.Genres,
+        TimeSpan.FromTicks(track.RunTimeTicks ?? 0).TotalSeconds);
+
+    private static TimeZoneInfo FindZone(string? id) =>
+        id is not null && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone) ? zone : TimeZoneInfo.Utc;
+
+    private static DateTimeOffset YearStart(int year, TimeZoneInfo zone)
+    {
+        var local = new DateTime(year, 1, 1);
+        return new DateTimeOffset(local, zone.GetUtcOffset(local));
+    }
+
+    private int? GetRetentionMonths()
+    {
+        try
+        {
+            // ReportPlaybackOptions lives in Playback Reporting's assembly, so read it by name
+            var options = configManager.GetConfiguration("playback_reporting");
+            return options.GetType().GetProperty("MaxDataAge")?.GetValue(options) as int?;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static string Truncate(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "Unknown" : value.Length > 200 ? value[..200] : value;
+}
