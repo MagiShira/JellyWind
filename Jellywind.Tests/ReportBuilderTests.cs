@@ -112,6 +112,37 @@ public class ReportBuilderTests
         Assert.Equal(2, report.PreviousYear.Artists);
     }
 
+    [Fact]
+    public void FindsNewArtistsComebacksAndLoyalArtists()
+    {
+        var report = Build(
+            [At(Song, "2025-02-01T12:00:00Z", 200), At(Duet, "2025-02-02T12:00:00Z", 180), At(Filler, "2025-02-03T12:00:00Z", 240)],
+            previous: [At(Song, "2024-02-01T12:00:00Z", 200), At(Filler, "2022-05-01T12:00:00Z", 240)]);
+
+        Assert.Equal(1, report.Discovery.NewArtists);
+        Assert.Equal("Artist B", Assert.Single(report.Discovery.TopNewArtists).Name);
+        Assert.Equal("Artist C", Assert.Single(report.Discovery.Comebacks).Name);
+        Assert.Equal(["Artist A"], report.Discovery.Loyal);
+    }
+
+    [Fact]
+    public void HighlightsEachMonthAndListsPlaylistTracksInRankOrder()
+    {
+        var report = Build(
+            [
+                At(Song, "2025-01-10T12:00:00Z", 200),
+                At(Filler, "2025-03-10T12:00:00Z", 240),
+                At(Filler, "2025-03-11T12:00:00Z", 240),
+                At(Song, "2025-03-12T12:00:00Z", 200),
+            ]);
+
+        Assert.Equal(12, report.MonthlyHighlights.Count);
+        Assert.Equal("Song", report.MonthlyHighlights[0].TopTrack!.Name);
+        Assert.Null(report.MonthlyHighlights[1].TopTrack);
+        Assert.Equal(("Filler", "Artist C", 11), (report.MonthlyHighlights[2].TopTrack!.Name, report.MonthlyHighlights[2].TopArtist, report.MonthlyHighlights[2].Minutes));
+        Assert.Equal([Filler.Id, Song.Id], report.PlaylistTrackIds);
+    }
+
     private static Report Build(Play[] plays, Play[]? previous = null, Favorite[]? favorites = null)
     {
         var tracks = new[] { Song, Duet, Filler }.ToDictionary(t => t.Id.ToString("N"));

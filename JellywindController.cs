@@ -102,7 +102,7 @@ public class JellywindController(
             user.Username,
             zone,
             db.GetPlays(auth.UserId, start, end),
-            db.GetPlays(auth.UserId, YearStart(year - 1, zone), start),
+            db.GetPlays(auth.UserId, null, start),
             id => Guid.TryParse(id, out var guid) && libraryManager.GetItemById(guid) is AudioItem track && track.IsVisible(user)
                 ? ToTrackInfo(track)
                 : null,
