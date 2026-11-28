@@ -294,8 +294,7 @@ summary { cursor: pointer; }
 
 .quiz { display: flex; flex-direction: column; gap: 8px; }
 .quiz .button { justify-content: flex-start; text-align: left; font-weight: 500; }
-.quiz .button:disabled { opacity: 1; }
-.quiz .button:disabled:not(.correct, .wrong) { opacity: .6; }
+.quiz .button[aria-disabled]:not(.correct, .wrong) { opacity: .6; }
 .quiz .button.correct { background: var(--success); color: #fff; }
 .quiz .button.wrong { background: var(--error); color: #fff; }
 

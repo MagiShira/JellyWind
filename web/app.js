@@ -256,9 +256,10 @@ async function play(year) {
   const render = () => {
     const slide = slides[index];
     const node = el("section", { class: "slide", "aria-roledescription": "slide", "aria-label": `${index + 1} of ${slides.length}`, onclick: (e) => {
-      if (e.target.closest("button, a, label, input")) return;
+      if (e.target.closest("button:not([aria-disabled]), a, label, input")) return;
       if (slide.locked?.()) return;
-      go(e.clientX < window.innerWidth / 3 ? -1 : 1);
+      const { left, width } = e.currentTarget.getBoundingClientRect();
+      go(!slide.forwardOnly && e.clientX < left + width / 3 ? -1 : 1);
     } }, slide.content());
     show(
       el("div", { class: "progress", "aria-hidden": "true" }, slides.map((_, i) => el("span", { class: i <= index ? "done" : "" }))),
@@ -276,7 +277,7 @@ async function play(year) {
   };
 
   document.onkeydown = (e) => {
-    if (e.target.closest?.("button, a, input")) return;
+    if (e.target.closest?.("button:not([aria-disabled]), a, input")) return;
     if (e.key === "ArrowRight" || e.key === " ") go(1);
     if (e.key === "ArrowLeft") go(-1);
   };
@@ -380,18 +381,20 @@ function quizSlide(tracks) {
   let picked = null;
   return {
     locked: () => picked === null,
+    forwardOnly: true,
     content: () => {
       const result = el("p", { "aria-live": "polite" });
       const reveal = () => {
         for (const [i, b] of buttons.entries()) {
-          b.disabled = true;
+          b.setAttribute("aria-disabled", "true");
           if (options[i] === answer) b.classList.add("correct");
           else if (options[i] === picked) b.classList.add("wrong");
         }
         result.textContent = picked === answer ? "You know yourself well. Tap to continue." : "Not quite! Tap to see your real #1.";
       };
-      const buttons = options.map((track) => el("button", { class: "button secondary", onclick: () => {
+      const buttons = options.map((track) => el("button", { class: "button secondary", onclick: (e) => {
         if (picked) return;
+        e.stopPropagation();
         picked = track;
         reveal();
       } }, `${track.Name} · ${track.Artist}`));
