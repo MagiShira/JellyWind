@@ -1,144 +1,305 @@
+/* Palettes mirror jellyfin-web's built-in themes (src/themes/*), picked via <html data-theme> */
+:root,
+[data-theme="dark"] {
+  --bg: #101010;
+  --bg-image: none;
+  --paper: #202020;
+  --surface: var(--paper);
+  --appbar: #202020;
+  --appbar-image: none;
+  --text: #fff;
+  --text-2: rgba(255, 255, 255, 0.7);
+  --primary: #00a4dc;
+  --primary-hover: #00729a;
+  --on-primary: rgba(0, 0, 0, 0.87);
+  --inherit-bg: #424242;
+  --inherit-hover: #616161;
+  --divider: rgba(255, 255, 255, 0.12);
+  --hover: rgba(255, 255, 255, 0.08);
+  --card-1: #00455c;
+  --card-2: #44bae1;
+  --card-3: #00a4db;
+  --card-4: #1c4c5c;
+  --card-5: #007ea8;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #f2f2f2;
+  --paper: #e8e8e8;
+  --appbar: #e8e8e8;
+  --text: #000;
+  --text-2: rgba(0, 0, 0, 0.87);
+  --inherit-bg: #d8d8d8;
+  --inherit-hover: #ccc;
+  --divider: rgba(0, 0, 0, 0.12);
+  --hover: #ddd;
+  color-scheme: light;
+}
+
+[data-theme="appletv"] {
+  --bg: #d5e9f2;
+  --paper: #eaeaea;
+  --appbar: #bcbcbc;
+  --appbar-image: linear-gradient(to right, #bcbcbc, #a7b4b7, #beb5a5, #adbec2, #b9c7cb);
+  --text: rgba(0, 0, 0, 0.87);
+  --text-2: rgba(0, 0, 0, 0.87);
+  --inherit-bg: rgba(0, 0, 0, 0.14);
+  --inherit-hover: rgba(0, 0, 0, 0.24);
+  --divider: rgba(0, 0, 0, 0.158);
+  --hover: rgba(0, 0, 0, 0.1);
+  color-scheme: light;
+}
+
+[data-theme="blueradiance"] {
+  --bg: #033361;
+  --paper: #011432;
+  --appbar: #011432;
+  --text: #eee;
+  --text-2: rgba(255, 255, 255, 0.9);
+  --inherit-bg: rgba(0, 0, 0, 0.5);
+  --inherit-hover: rgba(0, 0, 0, 0.7);
+  --hover: rgba(0, 164, 220, 0.2);
+}
+
+[data-theme="purplehaze"] {
+  --bg: #230c33;
+  --paper: #230c33;
+  --surface: rgba(0, 0, 0, 0.5);
+  --appbar: #230c33;
+  --appbar-image: linear-gradient(to right, #000420 0%, #06256f 18%, #2b052b 38%, #2b052b 68%, #06256f 81%, #000420 100%);
+  --text: #f8f8fe;
+  --text-2: rgba(248, 248, 254, 0.973);
+  --primary: #48c3c8;
+  --primary-hover: rgb(12, 232, 214);
+  --inherit-bg: rgba(0, 0, 0, 0.5);
+  --inherit-hover: rgb(12, 232, 214);
+  --divider: rgba(255, 255, 255, 0.14);
+  --hover: #12122f;
+}
+
+[data-theme="wmc"] {
+  --bg: #0f3562;
+  --bg-image: linear-gradient(to bottom, #0f3562, #1162a4, #03215f);
+  --paper: #0c2450;
+  --appbar: #0c2450;
+  --text: #eee;
+  --text-2: rgba(255, 255, 255, 0.9);
+  --inherit-bg: #082845;
+  --inherit-hover: #143451;
+  --hover: rgba(0, 164, 220, 0.2);
+}
+
 :root {
-  --bg: #0b0d17;
-  --panel: #161a2b;
-  --text: #f2f3f8;
-  --muted: #9aa0b8;
-  --accent: #8b7bff;
-  --accent-2: #36d6c3;
-  --warn: #ffb454;
-  --radius: 18px;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --muted: color-mix(in srgb, var(--text-2) 70%, transparent);
+  --radius: 4px;
+  --card-radius: 0.2em;
+  --error: #c62828;
+  --success: #2e7d32;
+  --warning: #ed6c02;
+  font-family: "Noto Sans", sans-serif;
   color: var(--text);
-  background: var(--bg);
+  background: var(--bg) var(--bg-image) fixed;
 }
 
 * { box-sizing: border-box; }
 
 body { margin: 0; min-height: 100dvh; }
 
+/* app bar, like jellyfin-web's .skinHeader */
+.appbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 3.5em;
+  padding: 0 8px;
+  background: var(--appbar) var(--appbar-image);
+  color: var(--text);
+}
+.appbar h1 { font-size: 1.17rem; font-weight: 400; margin: 0; }
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.icon-button:hover { background: var(--hover); }
+.icon-button svg { width: 24px; height: 24px; fill: currentColor; }
+
 main {
-  max-width: 560px;
-  min-height: 100dvh;
+  max-width: 600px;
+  min-height: calc(100dvh - 3.5em);
   margin: 0 auto;
-  padding: 24px;
+  padding: 16px 20px 24px;
   display: flex;
   flex-direction: column;
 }
 
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: clamp(2rem, 8vw, 3rem); line-height: 1.1; }
-h2 { font-size: 1.4rem; }
+h1 { font-size: 1.8rem; line-height: 1.2; }
+h2 { font-size: 1.5rem; }
+h3 { font-size: 1.17rem; }
 
-a { color: var(--accent-2); }
+a { color: var(--primary); }
 
 .center { text-align: center; margin: auto; }
 .muted { color: var(--muted); }
-.stack { display: flex; flex-direction: column; gap: 16px; }
+.stack { display: flex; flex-direction: column; gap: 16px; align-items: center; }
 
-.brand {
-  font-weight: 800;
-  letter-spacing: .02em;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-button, .button, label.button {
+/* buttons, like jellyfin-web's MUI contained buttons */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   font: inherit;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.75;
   border: 0;
-  border-radius: 999px;
-  padding: 12px 22px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  color: #0b0d17;
+  border-radius: var(--radius);
+  padding: 8px 22px;
+  background: var(--primary);
+  color: var(--on-primary);
   cursor: pointer;
-  text-align: center;
   text-decoration: none;
+  box-shadow: 0 3px 1px -2px #0003, 0 2px 2px #00000024, 0 1px 5px #0000001f;
 }
-button.ghost, .button.ghost {
-  background: transparent;
-  color: var(--text);
-  box-shadow: inset 0 0 0 2px #ffffff33;
-}
-button:focus-visible, .button:focus-visible, a:focus-visible { outline: 3px solid var(--accent-2); outline-offset: 3px; }
+.button:hover { background: var(--primary-hover); }
+.button.secondary { background: var(--inherit-bg); color: var(--text); }
+.button.secondary:hover { background: var(--inherit-hover); }
+.button.small { font-size: .875rem; font-weight: 500; padding: 6px 16px; }
+.button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .years { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.years button { padding: 8px 16px; }
-.years button[aria-pressed="false"] { background: var(--panel); color: var(--text); }
+.years .button[aria-pressed="false"] { background: var(--inherit-bg); color: var(--text); }
 
 .notice {
-  background: var(--panel);
-  border-left: 4px solid var(--warn);
-  border-radius: 10px;
+  background: var(--surface);
+  border-left: 4px solid var(--warning);
+  border-radius: var(--radius);
   padding: 12px 14px;
   text-align: left;
+  color: var(--text-2);
 }
+
+details { color: var(--muted); }
+summary { cursor: pointer; }
 
 /* slideshow */
 .progress { display: flex; gap: 4px; margin-bottom: 20px; }
-.progress span { flex: 1; height: 4px; border-radius: 2px; background: #ffffff26; }
-.progress span.done { background: var(--text); }
+.progress span { flex: 1; height: 3px; border-radius: 2px; background: var(--divider); }
+.progress span.done { background: var(--primary); }
 
 .slide {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 18px;
+  gap: 16px;
   cursor: pointer;
   user-select: none;
-  animation: rise .45s ease-out;
+  animation: rise .35s ease-out;
 }
-@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @media (prefers-reduced-motion: reduce) { .slide { animation: none; } }
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .18;
+  filter: blur(2px);
+}
 
 .kicker { color: var(--muted); font-size: 1.05rem; }
 .big {
-  font-size: clamp(3.2rem, 16vw, 5.5rem);
-  font-weight: 800;
+  font-size: clamp(3.2rem, 15vw, 5rem);
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+.accent { color: var(--primary); }
 .hint { color: var(--muted); font-size: .85rem; text-align: center; margin-top: 12px; }
 
+/* card images, like jellyfin-web's square cards with defaultCardBackground fallbacks */
 .cover {
   width: min(70vw, 280px);
   aspect-ratio: 1;
-  border-radius: var(--radius);
+  border-radius: var(--card-radius);
   object-fit: cover;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
   display: grid;
   place-items: center;
-  font-size: 4rem;
-  font-weight: 800;
-  color: #0b0d1799;
-  box-shadow: 0 20px 60px #0008;
+  color: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0.0725em 0.29em 0 rgba(0, 0, 0, 0.37);
 }
-.cover.round { border-radius: 50%; }
+.cover svg { width: 40%; height: 40%; fill: currentColor; }
+.bg-1 { background: var(--card-1); }
+.bg-2 { background: var(--card-2); }
+.bg-3 { background: var(--card-3); }
+.bg-4 { background: var(--card-4); }
+.bg-5 { background: var(--card-5); }
 
-.list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
-.list li { display: grid; grid-template-columns: 2ch 48px 1fr auto; gap: 12px; align-items: center; }
-.list .rank { color: var(--muted); font-weight: 700; text-align: right; }
-.list .thumb { width: 48px; height: 48px; border-radius: 8px; font-size: 1.2rem; box-shadow: none; }
-.list .thumb.round { border-radius: 50%; }
-.list .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* lists, like jellyfin-web's .listItem rows */
+.list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
+.list li {
+  display: grid;
+  grid-template-columns: 2ch 3.2em 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--divider);
+}
+.list li:last-child { border-bottom: 0; }
+.list.plain li { grid-template-columns: 2ch 1fr auto; }
+.list .rank { color: var(--muted); text-align: right; }
+.list .thumb { width: 3.2em; height: 3.2em; box-shadow: none; }
+.list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .sub { color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .stat { color: var(--muted); font-size: .85rem; text-align: right; font-variant-numeric: tabular-nums; }
 .list .text { min-width: 0; }
 
 .bars { display: flex; align-items: flex-end; gap: 4px; height: 200px; }
 .bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 6px; }
-.bars i { display: block; width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: #ffffff33; }
-.bars i.peak { background: linear-gradient(var(--accent-2), var(--accent)); }
+.bars i { display: block; width: 100%; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--divider); }
+.bars i.peak { background: var(--primary); }
 .bars small { color: var(--muted); font-size: .7rem; }
 
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.tile { background: var(--panel); border-radius: 14px; padding: 14px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
+.tile { background: var(--surface); border-radius: var(--card-radius); padding: 14px; text-align: left; }
 .tile b { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
 .tile span { color: var(--muted); font-size: .85rem; }
 
-.delta.up { color: var(--accent-2); }
-.delta.down { color: var(--warn); }
+.months { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.months .tile { padding: 10px 12px; min-width: 0; }
+.months .tile b { font-size: .8rem; color: var(--primary); font-weight: 700; text-transform: uppercase; }
+.months .tile div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { background: var(--inherit-bg); border-radius: 16px; padding: 4px 12px; font-size: .9rem; }
+
+.quiz { display: flex; flex-direction: column; gap: 8px; }
+.quiz .button { justify-content: flex-start; text-align: left; font-weight: 500; }
+.quiz .button:disabled { opacity: 1; }
+.quiz .button:disabled:not(.correct, .wrong) { opacity: .6; }
+.quiz .button.correct { background: var(--success); color: #fff; }
+.quiz .button.wrong { background: var(--error); color: #fff; }
+
+.delta.up { color: var(--primary); }
+.delta.down { color: var(--warning); }
 
 .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }

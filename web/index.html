@@ -1,14 +1,20 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#202020">
   <title>Jellywind</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
+  <header class="appbar">
+    <button id="back" class="icon-button" type="button" title="Back to Jellyfin" aria-label="Back to Jellyfin">
+      <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="m313-440 224 224-57 56-320-320 320-320 57 56-224 224h487v80H313Z"/></svg>
+    </button>
+    <h1 id="title">Jellywind</h1>
+  </header>
   <main id="app" aria-live="polite">
     <p class="center muted">Loading…</p>
   </main>

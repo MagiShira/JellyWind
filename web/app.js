@@ -2,8 +2,15 @@
 
 const server = location.origin + location.pathname.replace(/\/Jellywind\/.*$/i, "");
 const app = document.getElementById("app");
+const backButton = document.getElementById("back");
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const ICONS = {
+  // Material Symbols paths, the icon set jellyfin-web uses
+  music: "M400-120q-66 0-113-47t-47-113q0-66 47-113t113-47q23 0 42.5 5.5T480-418v-422h240v160H560v400q0 66-47 113t-113 47Z",
+  person: "M480-480q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 66-47 113t-113 47ZM160-160v-112q0-34 17.5-62.5T224-378q62-31 126-46.5T480-440q66 0 130 15.5T736-378q29 15 46.5 43.5T800-272v112H160Z",
+  album: "M480-300q75 0 127.5-52.5T660-480q0-75-52.5-127.5T480-660q-75 0-127.5 52.5T300-480q0 75 52.5 127.5T480-300Zm0-140q-17 0-28.5-11.5T440-480q0-17 11.5-28.5T480-520q17 0 28.5 11.5T520-480q0 17-11.5 28.5T480-440Zm0 360q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Z",
+};
 
 let token;
 let user;
@@ -22,11 +29,31 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 -960 960 960");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
 function show(...children) {
+  audio.pause();
   app.replaceChildren(...children.filter(Boolean));
+  window.scrollTo(0, 0);
 }
 
 const fmt = (n) => Number(n).toLocaleString();
+
+function setBack(label, action) {
+  backButton.title = label;
+  backButton.setAttribute("aria-label", label);
+  backButton.onclick = action;
+}
+
+const goHome = () => location.assign(`${server}/web/#/home`);
 
 // --- Jellyfin session: reuse the sign-in jellyfin-web stored for this origin
 async function api(path, init = {}) {
@@ -37,7 +64,7 @@ async function api(path, init = {}) {
   if (!response.ok) {
     throw new Error(`${response.status} ${await response.text()}`);
   }
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
 
 async function signIn() {
@@ -58,10 +85,26 @@ async function signIn() {
   }
 }
 
+// jellyfin-web keeps the chosen theme per user in localStorage, falling back to config.json's default
+async function applyTheme() {
+  let theme = user && localStorage.getItem(`${user.Id}-appTheme`);
+  if (!theme) {
+    try {
+      const config = await fetch(`${server}/web/config.json`).then((r) => r.json());
+      theme = config.themes?.find((t) => t.default)?.id;
+    } catch {
+      // no web client config: keep the dark default
+    }
+  }
+  document.documentElement.dataset.theme = theme || "dark";
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue("--appbar").trim();
+}
+
 function signedOut() {
+  setBack("Back to Jellyfin", goHome);
   show(el("div", { class: "center stack" },
-    el("h1", { class: "brand" }, "Jellywind"),
-    el("p", {}, "Sign in to Jellyfin in this browser, then come back to this page."),
+    el("h2", {}, "Sign in to Jellyfin first"),
+    el("p", { class: "muted" }, "Jellywind uses your Jellyfin sign-in from this browser."),
     el("a", { class: "button", href: `${server}/web/` }, "Open Jellyfin"),
   ));
 }
@@ -85,15 +128,21 @@ function statusNotices(status) {
 }
 
 async function start() {
-  if (!(await signIn())) return signedOut();
+  setBack("Back to Jellyfin", goHome);
+  document.onkeydown = null;
+  if (!(await signIn())) {
+    await applyTheme();
+    return signedOut();
+  }
+  await applyTheme();
 
   const status = await api("Jellywind/Status");
   const notice = statusNotices(status);
   if (notice.blocking) {
     show(el("div", { class: "center stack" },
-      el("h1", { class: "brand" }, "Jellywind"),
+      el("h2", {}, "Jellywind can't run yet"),
       el("p", { class: "notice" }, notice.text),
-      user.Policy?.IsAdministrator && el("a", { class: "button ghost", href: `${server}/web/#/dashboard/plugins` }, "Open plugin settings"),
+      user.Policy?.IsAdministrator && el("a", { class: "button secondary", href: `${server}/web/#/dashboard/plugins` }, "Open plugins"),
     ));
     return;
   }
@@ -105,8 +154,8 @@ async function start() {
 
   const years = [];
   for (let y = latest; y >= earliest; y--) years.push(y);
-  const yearButtons = el("div", { class: "years" }, years.map((y) =>
-    el("button", { "aria-pressed": String(y === year), onclick: (e) => {
+  const yearButtons = el("div", { class: "years", role: "group", "aria-label": "Year" }, years.map((y) =>
+    el("button", { class: "button small", "aria-pressed": String(y === year), onclick: (e) => {
       year = y;
       for (const b of yearButtons.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
     } }, String(y))
@@ -117,7 +166,7 @@ async function start() {
     el("p", { class: "muted" }, `Hi ${user.Name}! Pick a year to look back on.`),
     yearButtons,
     notice.text && el("p", { class: "notice" }, notice.text),
-    el("button", { onclick: () => play(year) }, "Start"),
+    el("button", { class: "button", onclick: () => play(year) }, "Start"),
     offlineImport(),
   ));
 }
@@ -142,8 +191,9 @@ function offlineImport() {
         inserted += r.Inserted;
         rejected += r.Rejected;
       }
+      const duplicates = plays.length - inserted - rejected;
       result.textContent = `Added ${fmt(inserted)} plays` +
-        (plays.length - inserted - rejected ? `, ${fmt(plays.length - inserted - rejected)} were already there` : "") +
+        (duplicates ? `, ${fmt(duplicates)} were already there` : "") +
         (rejected ? `, ${fmt(rejected)} didn't match a track you can see` : "") + ".";
     } catch (err) {
       result.textContent = `Import failed: ${err.message}`;
@@ -151,10 +201,10 @@ function offlineImport() {
     input.value = "";
   } });
   return el("details", {},
-    el("summary", { class: "muted" }, "Listened offline in Finamp?"),
+    el("summary", {}, "Listened offline in Finamp?"),
     el("div", { class: "stack", style: "margin-top: 12px" },
-      el("p", { class: "muted" }, "Export your offline playback history from Finamp, then import it here so it counts toward your stats. Importing the same file twice is fine."),
-      el("label", { class: "button ghost" }, "Import Finamp history", input),
+      el("p", {}, "Export your offline playback history from Finamp, then import it here so it counts toward your stats. Importing the same file twice is fine."),
+      el("label", { class: "button secondary small" }, "Import Finamp history", input),
       result,
     ),
   );
@@ -182,11 +232,12 @@ function parseOfflinePlays(text) {
 // --- the slideshow
 async function play(year) {
   show(el("p", { class: "center muted" }, `Crunching ${year}…`));
+  setBack("Choose another year", start);
   let report;
   try {
     report = await api(`Jellywind/Report?year=${year}&timeZone=${encodeURIComponent(timeZone)}`);
   } catch (err) {
-    show(el("div", { class: "center stack" }, el("p", { class: "notice" }, `Couldn't build your report: ${err.message}`), el("button", { onclick: start }, "Back")));
+    show(el("div", { class: "center stack" }, el("p", { class: "notice" }, `Couldn't build your report: ${err.message}`), el("button", { class: "button", onclick: start }, "Back")));
     return;
   }
 
@@ -194,7 +245,7 @@ async function play(year) {
     show(el("div", { class: "center stack" },
       el("h2", {}, `No listening recorded for ${year}.`),
       el("p", { class: "muted" }, "Playback Reporting has no music plays for you in that year."),
-      el("button", { onclick: start }, "Pick another year"),
+      el("button", { class: "button", onclick: start }, "Pick another year"),
     ));
     return;
   }
@@ -203,13 +254,12 @@ async function play(year) {
   let index = 0;
 
   const render = () => {
-    audio.pause();
     const slide = slides[index];
-    const node = el("section", { class: "slide", onclick: (e) => {
-      if (e.target.closest("button, a, audio")) return;
-      const back = e.clientX < window.innerWidth / 3;
-      go(back ? -1 : 1);
-    } }, slide.content);
+    const node = el("section", { class: "slide", "aria-roledescription": "slide", "aria-label": `${index + 1} of ${slides.length}`, onclick: (e) => {
+      if (e.target.closest("button, a, label, input")) return;
+      if (slide.locked?.()) return;
+      go(e.clientX < window.innerWidth / 3 ? -1 : 1);
+    } }, slide.content());
     show(
       el("div", { class: "progress", "aria-hidden": "true" }, slides.map((_, i) => el("span", { class: i <= index ? "done" : "" }))),
       node,
@@ -220,30 +270,47 @@ async function play(year) {
   const go = (step) => {
     const next = index + step;
     if (next < 0 || next >= slides.length) return;
+    if (step > 0 && slides[index].locked?.()) return;
     index = next;
     render();
   };
 
   document.onkeydown = (e) => {
+    if (e.target.closest?.("button, a, input")) return;
     if (e.key === "ArrowRight" || e.key === " ") go(1);
     if (e.key === "ArrowLeft") go(-1);
   };
   render();
 }
 
-function image(url, label, round = false, extraClass = "cover") {
-  const fallback = el("div", { class: `${extraClass}${round ? " round" : ""}`, "aria-hidden": "true" }, (label || "?").trim().charAt(0).toUpperCase());
-  if (!url) return fallback;
-  const img = el("img", { class: `${extraClass}${round ? " round" : ""}`, src: url, alt: "", loading: "lazy" });
-  img.addEventListener("error", () => img.replaceWith(fallback));
+// --- building blocks
+
+function hashOf(text) {
+  let h = 0;
+  for (const c of text) h = (h * 31 + c.codePointAt(0)) | 0;
+  return Math.abs(h);
+}
+
+function image(url, label, kind = "music", className = "cover") {
+  const fallback = () => el("div", { class: `${className} bg-${(hashOf(label || "") % 5) + 1}`, "aria-hidden": "true" }, icon(kind));
+  if (!url) return fallback();
+  const img = el("img", { class: className, src: url, alt: "", loading: "lazy" });
+  img.addEventListener("error", () => img.replaceWith(fallback()));
+  return img;
+}
+
+function backdrop(url) {
+  const img = el("img", { class: "backdrop", src: url, alt: "" });
+  img.addEventListener("error", () => img.remove());
   return img;
 }
 
 const itemImage = (id) => id && `${server}/Items/${id}/Images/Primary?fillWidth=300&fillHeight=300&quality=90`;
 const artistImage = (name) => `${server}/Artists/${encodeURIComponent(name)}/Images/Primary/0?fillWidth=300&fillHeight=300&quality=90`;
+const artistBackdrop = (name) => `${server}/Artists/${encodeURIComponent(name)}/Images/Backdrop/0?maxWidth=1280&quality=80`;
 
 function previewButton(trackId) {
-  const button = el("button", { class: "ghost", onclick: () => {
+  const button = el("button", { class: "button secondary", onclick: () => {
     if (!audio.paused) {
       audio.pause();
       button.textContent = "▶ Play a preview";
@@ -258,11 +325,11 @@ function previewButton(trackId) {
   return button;
 }
 
-function rankedList(items, { thumb, round, name, sub, stat }) {
-  return el("ol", { class: "list" }, items.map((item, i) =>
+function rankedList(items, { thumb, kind = "music", name, sub, stat, start = 1 }) {
+  return el("ol", { class: thumb ? "list" : "list plain" }, items.map((item, i) =>
     el("li", {},
-      el("span", { class: "rank" }, String(i + 1)),
-      image(thumb(item), name(item), round, "cover thumb"),
+      el("span", { class: "rank" }, String(i + start)),
+      thumb && image(thumb(item), name(item), kind, "cover thumb"),
       el("div", { class: "text" }, el("div", { class: "name" }, name(item)), sub && el("div", { class: "sub" }, sub(item))),
       el("span", { class: "stat" }, stat(item)),
     )
@@ -292,95 +359,249 @@ function timeOfDay(hour) {
   return "a late-night listener";
 }
 
+function tile(value, label) {
+  return el("div", { class: "tile" }, el("b", {}, value), el("span", {}, label));
+}
+
+function shuffle(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// --- top song quiz: guess before the reveal
+function quizSlide(tracks) {
+  if (tracks.length < 4) return null;
+  const answer = tracks[0];
+  const options = shuffle([answer, ...shuffle(tracks.slice(1)).slice(0, 3)]);
+  let picked = null;
+  return {
+    locked: () => picked === null,
+    content: () => {
+      const result = el("p", { "aria-live": "polite" });
+      const reveal = () => {
+        for (const [i, b] of buttons.entries()) {
+          b.disabled = true;
+          if (options[i] === answer) b.classList.add("correct");
+          else if (options[i] === picked) b.classList.add("wrong");
+        }
+        result.textContent = picked === answer ? "You know yourself well. Tap to continue." : "Not quite! Tap to see your real #1.";
+      };
+      const buttons = options.map((track) => el("button", { class: "button secondary", onclick: () => {
+        if (picked) return;
+        picked = track;
+        reveal();
+      } }, `${track.Name} · ${track.Artist}`));
+      if (picked) reveal();
+      return [
+        el("p", { class: "kicker" }, "Before we reveal it…"),
+        el("h1", {}, "Can you guess your #1 song?"),
+        el("div", { class: "quiz" }, buttons),
+        result,
+      ];
+    },
+  };
+}
+
+// --- save the top songs as a Jellyfin playlist, through Jellyfin's own API
+function playlistButton(report) {
+  if (report.PlaylistTrackIds.length === 0) return null;
+  const button = el("button", { class: "button secondary", onclick: async () => {
+    button.disabled = true;
+    button.textContent = "Saving…";
+    try {
+      const created = await api("Playlists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ Name: `Jellywind ${report.Year}`, Ids: report.PlaylistTrackIds, UserId: user.Id, MediaType: "Audio" }),
+      });
+      button.replaceWith(el("a", { class: "button secondary", href: `${server}/web/#/details?id=${created.Id}` }, "Open your playlist"));
+    } catch (err) {
+      button.disabled = false;
+      button.textContent = "Couldn't save, try again";
+      console.error(err);
+    }
+  } }, `Save top ${report.PlaylistTrackIds.length} as a playlist`);
+  return button;
+}
+
+// --- shareable summary image, drawn with the active theme's colors
+async function shareImage(report) {
+  const css = getComputedStyle(document.documentElement);
+  const color = (name) => css.getPropertyValue(name).trim();
+  const font = css.fontFamily;
+  const canvas = el("canvas", { width: 1080, height: 1920 });
+  const ctx = canvas.getContext("2d");
+  const t = report.Totals;
+
+  ctx.fillStyle = color("--bg");
+  ctx.fillRect(0, 0, 1080, 1920);
+  ctx.fillStyle = color("--appbar");
+  ctx.fillRect(0, 0, 1080, 12);
+
+  const text = (value, x, y, size, weight, fill, maxWidth = 920) => {
+    ctx.font = `${weight} ${size}px ${font}`;
+    ctx.fillStyle = fill;
+    let s = String(value);
+    while (ctx.measureText(s).width > maxWidth && s.length > 1) s = s.slice(0, -2) + "…";
+    ctx.fillText(s, x, y);
+  };
+
+  text(`${report.UserName}'s`, 80, 200, 48, 400, color("--text-2"));
+  text(`${report.Year} in music`, 80, 290, 96, 700, color("--primary"));
+
+  const stats = [[t.Minutes, "minutes"], [t.Plays, "plays"], [t.Tracks, "songs"], [t.Artists, "artists"]];
+  stats.forEach(([value, label], i) => {
+    const x = 80 + (i % 2) * 470;
+    const y = 380 + Math.floor(i / 2) * 210;
+    ctx.fillStyle = color("--surface");
+    ctx.fillRect(x, y, 450, 180);
+    text(fmt(value), x + 36, y + 100, 72, 700, color("--text"), 380);
+    text(label, x + 36, y + 150, 36, 400, color("--text-2"));
+  });
+
+  const list = (heading, items, y) => {
+    text(heading, 80, y, 44, 700, color("--text"));
+    items.slice(0, 5).forEach((item, i) => {
+      text(`${i + 1}`, 80, y + 80 + i * 70, 40, 400, color("--text-2"));
+      text(item, 140, y + 80 + i * 70, 40, 400, color("--text"), 860);
+    });
+  };
+  list("Top songs", report.TopTracks.map((x) => `${x.Name} · ${x.Artist}`), 900);
+  list("Top artists", report.TopArtists.map((x) => x.Name), 1360);
+  text("Jellywind", 80, 1840, 36, 700, color("--primary"));
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  const file = new File([blob], `jellywind-${report.Year}.png`, { type: "image/png" });
+  if (navigator.canShare?.({ files: [file] })) {
+    await navigator.share({ files: [file], title: `My ${report.Year} in music` }).catch(() => {});
+  } else {
+    const link = el("a", { href: URL.createObjectURL(blob), download: file.name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+}
+
+// --- slides
+
 function buildSlides(r) {
   const t = r.Totals;
   const prev = r.PreviousYear;
+  const d = r.Discovery;
   const topTrack = r.TopTracks[0];
   const topArtist = r.TopArtists[0];
-  const topAlbum = r.TopAlbums[0];
   const peakMonth = r.Months.indexOf(Math.max(...r.Months));
   const peakHour = r.Hours.indexOf(Math.max(...r.Hours));
   const minutes = (n) => `${fmt(n)} min`;
+  const highlights = r.MonthlyHighlights.filter((m) => m.TopTrack);
+  const slide = (build) => ({ content: build });
 
   return [
-    { content: [
+    slide(() => [
       el("p", { class: "kicker" }, `${r.UserName}, this was your`),
-      el("h1", { class: "big brand" }, String(r.Year)),
+      el("h1", { class: "big accent" }, String(r.Year)),
       el("p", { class: "muted" }, "in music."),
-    ] },
-    { content: [
+    ]),
+    slide(() => [
       el("p", { class: "kicker" }, "You listened for"),
       el("p", { class: "big" }, fmt(t.Minutes)),
       el("h2", {}, "minutes"),
       el("p", { class: "muted" }, `That's ${fmt(Math.round(t.Minutes / 60))} hours across ${fmt(t.Plays)} plays.`),
       delta(t.Minutes, prev?.Minutes, "min"),
-    ] },
-    { content: [
+    ]),
+    slide(() => [
       el("p", { class: "kicker" }, "Music filled"),
       el("p", { class: "big" }, fmt(t.Days)),
       el("h2", {}, "days of your year"),
       t.LongestStreak > 1 && el("p", {}, `Your longest streak: ${fmt(t.LongestStreak)} days in a row.`),
       r.BusiestDay && el("p", { class: "muted" }, `Biggest day: ${new Date(r.BusiestDay.Date + "T12:00").toLocaleDateString(undefined, { month: "long", day: "numeric" })}, with ${minutes(r.BusiestDay.Minutes)}.`),
-    ] },
-    { content: [
-      el("p", { class: "kicker" }, "Your loudest month was"),
+    ]),
+    slide(() => [
+      el("p", { class: "kicker" }, "Your busiest month was"),
       el("h1", {}, new Date(2000, peakMonth).toLocaleString(undefined, { month: "long" })),
       barChart(r.Months, MONTHS.map((m) => m[0])),
-    ] },
-    { content: [
+    ]),
+    highlights.length > 1 && slide(() => [
+      el("h2", {}, "Month by month"),
+      el("div", { class: "months" }, highlights.map((m) =>
+        el("div", { class: "tile" },
+          el("b", {}, MONTHS[m.Month - 1]),
+          el("div", {}, m.TopTrack.Name),
+          el("div", { class: "muted" }, m.TopArtist ?? m.TopTrack.Artist),
+        ))),
+    ]),
+    slide(() => [
       el("p", { class: "kicker" }, "Judging by the clock, you're"),
       el("h1", {}, timeOfDay(peakHour)),
       el("p", { class: "muted" }, `Most of your listening happened around ${new Date(2000, 0, 1, peakHour).toLocaleTimeString(undefined, { hour: "numeric" })}.`),
       barChart(r.Hours, r.Hours.map((_, h) => (h % 6 === 0 ? String(h) : ""))),
-    ] },
-    topTrack && { content: [
+    ]),
+    quizSlide(r.TopTracks),
+    topTrack && slide(() => [
       el("p", { class: "kicker" }, "Your song of the year"),
       image(itemImage(topTrack.AlbumId), topTrack.Name),
       el("h1", {}, topTrack.Name),
       el("p", { class: "muted" }, topTrack.Artist),
       el("p", {}, `${fmt(topTrack.Plays)} plays · ${minutes(topTrack.Minutes)}`),
-      previewButton(topTrack.Id),
-    ] },
-    r.TopTracks.length > 1 && { content: [
+      el("div", {}, previewButton(topTrack.Id)),
+    ]),
+    r.TopTracks.length > 1 && slide(() => [
       el("h2", {}, "Your top songs"),
-      rankedList(r.TopTracks, { thumb: (x) => itemImage(x.AlbumId), name: (x) => x.Name, sub: (x) => x.Artist, stat: (x) => `${fmt(x.Plays)}×` }),
+      rankedList(r.TopTracks, { thumb: (x) => itemImage(x.AlbumId), name: (x) => x.Name, sub: (x) => x.Artist, stat: (x) => `${fmt(x.Plays)} plays` }),
       delta(t.Tracks, prev?.Tracks, "songs"),
-    ] },
-    topArtist && { content: [
+    ]),
+    topArtist && slide(() => [
+      backdrop(artistBackdrop(topArtist.Name)),
       el("p", { class: "kicker" }, "Your artist of the year"),
-      image(artistImage(topArtist.Name), topArtist.Name, true),
+      image(artistImage(topArtist.Name), topArtist.Name, "person"),
       el("h1", {}, topArtist.Name),
       el("p", {}, `${minutes(topArtist.Minutes)} over ${fmt(topArtist.Plays)} plays`),
-    ] },
-    r.TopArtists.length > 1 && { content: [
+    ]),
+    r.TopArtists.length > 1 && slide(() => [
       el("h2", {}, "Your top artists"),
-      rankedList(r.TopArtists, { thumb: (x) => artistImage(x.Name), round: true, name: (x) => x.Name, stat: (x) => minutes(x.Minutes) }),
+      rankedList(r.TopArtists, { thumb: (x) => artistImage(x.Name), kind: "person", name: (x) => x.Name, stat: (x) => minutes(x.Minutes) }),
       el("p", { class: "muted" }, `${fmt(t.Artists)} artists in total.`),
       delta(t.Artists, prev?.Artists, "artists"),
-    ] },
-    topAlbum && { content: [
+    ]),
+    d.NewArtists > 0 && slide(() => [
+      el("p", { class: "kicker" }, "Fresh ears"),
+      el("p", { class: "big accent" }, fmt(d.NewArtists)),
+      el("h2", {}, d.NewArtists === 1 ? "new artist discovered" : "new artists discovered"),
+      rankedList(d.TopNewArtists, { thumb: (x) => artistImage(x.Name), kind: "person", name: (x) => x.Name, stat: (x) => minutes(x.Minutes) }),
+    ]),
+    (d.Comebacks.length > 0 || d.Loyal.length > 0) && slide(() => [
+      d.Comebacks.length > 0 && el("h2", {}, "Welcome back"),
+      d.Comebacks.length > 0 && el("p", { class: "muted" }, "Artists you returned to after skipping last year entirely."),
+      d.Comebacks.length > 0 && rankedList(d.Comebacks, { thumb: (x) => artistImage(x.Name), kind: "person", name: (x) => x.Name, stat: (x) => minutes(x.Minutes) }),
+      d.Loyal.length > 0 && el("h2", {}, "Still on repeat"),
+      d.Loyal.length > 0 && el("p", { class: "muted" }, "In your top 10 last year and this year."),
+      d.Loyal.length > 0 && el("div", { class: "chips" }, d.Loyal.map((name) => el("span", { class: "chip" }, name))),
+    ]),
+    r.TopAlbums.length > 0 && slide(() => [
       el("h2", {}, "Albums on repeat"),
-      rankedList(r.TopAlbums.slice(0, 5), { thumb: (x) => itemImage(x.Id), name: (x) => x.Name, sub: (x) => x.Artist, stat: (x) => minutes(x.Minutes) }),
-    ] },
-    r.TopGenres.length > 0 && { content: [
+      rankedList(r.TopAlbums.slice(0, 5), { thumb: (x) => itemImage(x.Id), kind: "album", name: (x) => x.Name, sub: (x) => x.Artist, stat: (x) => minutes(x.Minutes) }),
+    ]),
+    r.TopGenres.length > 0 && slide(() => [
       el("p", { class: "kicker" }, "Your sound was mostly"),
-      el("h1", { class: "brand" }, r.TopGenres[0].Name),
-      el("ol", { class: "list" }, r.TopGenres.slice(1, 6).map((g, i) =>
-        el("li", { style: "grid-template-columns: 2ch 1fr auto" }, el("span", { class: "rank" }, String(i + 2)), el("span", { class: "name" }, g.Name), el("span", { class: "stat" }, minutes(g.Minutes))))),
-    ] },
-    r.MostSkipped.length > 0 && { content: [
+      el("h1", { class: "accent" }, r.TopGenres[0].Name),
+      r.TopGenres.length > 1 && rankedList(r.TopGenres.slice(1, 6), { name: (x) => x.Name, stat: (x) => minutes(x.Minutes), start: 2 }),
+    ]),
+    r.MostSkipped.length > 0 && slide(() => [
       el("p", { class: "kicker" }, "Not feeling these"),
       el("h2", {}, "Your most skipped songs"),
       rankedList(r.MostSkipped, { thumb: (x) => itemImage(x.AlbumId), name: (x) => x.Name, sub: (x) => x.Artist, stat: (x) => `${fmt(x.Skips)} skips` }),
-    ] },
-    r.ForgottenFavorites.length > 0 && { content: [
+    ]),
+    r.ForgottenFavorites.length > 0 && slide(() => [
       el("p", { class: "kicker" }, "Remember these?"),
       el("h2", {}, "Favorites you didn't play this year"),
       rankedList(r.ForgottenFavorites, { thumb: (x) => itemImage(x.AlbumId), name: (x) => x.Name, sub: (x) => x.Artist, stat: () => "♥" }),
-    ] },
-    { content: [
+    ]),
+    slide(() => [
       el("p", { class: "kicker" }, `${r.UserName}'s`),
-      el("h1", { class: "brand" }, `${r.Year} in music`),
+      el("h1", { class: "accent" }, `${r.Year} in music`),
       el("div", { class: "grid" },
         tile(fmt(t.Minutes), "minutes"),
         tile(fmt(t.Plays), "plays"),
@@ -390,14 +611,12 @@ function buildSlides(r) {
       topTrack && el("p", {}, "Top song: ", el("b", {}, topTrack.Name)),
       topArtist && el("p", {}, "Top artist: ", el("b", {}, topArtist.Name)),
       el("div", { class: "actions" },
-        el("button", { onclick: () => { document.onkeydown = null; start(); } }, "Look back at another year"),
+        playlistButton(r),
+        el("button", { class: "button secondary", onclick: () => shareImage(r) }, "Save as image"),
       ),
-    ] },
+      el("div", { class: "actions" }, el("button", { class: "button", onclick: start }, "Look back at another year")),
+    ]),
   ];
-}
-
-function tile(value, label) {
-  return el("div", { class: "tile" }, el("b", {}, value), el("span", {}, label));
 }
 
 start().catch((err) => {
