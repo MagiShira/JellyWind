@@ -119,7 +119,7 @@ body { margin: 0; min-height: 100dvh; }
   background: var(--appbar) var(--appbar-image);
   color: var(--text);
 }
-.appbar h1 { font-size: 1.17rem; font-weight: 400; margin: 0; }
+.appbar h1 { flex: 1; font-size: 1.17rem; font-weight: 400; margin: 0; }
 .icon-button {
   display: grid;
   place-items: center;
@@ -213,7 +213,13 @@ summary { cursor: pointer; }
   animation: rise .35s ease-out;
 }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
-@media (prefers-reduced-motion: reduce) { .slide { animation: none; } }
+@keyframes grow { from { transform: scaleY(0); } }
+@keyframes pop { from { opacity: 0; transform: scale(.85); } }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .backdrop {
   position: fixed;
@@ -257,6 +263,8 @@ summary { cursor: pointer; }
 /* lists, like jellyfin-web's .listItem rows */
 .list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
 .list li {
+  animation: rise .4s ease-out both;
+  animation-delay: calc(var(--i, 0) * 60ms + 150ms);
   display: grid;
   grid-template-columns: 2ch 3.2em 1fr auto;
   gap: 12px;
@@ -275,7 +283,7 @@ summary { cursor: pointer; }
 
 .bars { display: flex; align-items: flex-end; gap: 4px; height: 200px; }
 .bars div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 6px; }
-.bars i { display: block; width: 100%; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--divider); }
+.bars i { transform-origin: bottom; animation: grow .7s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 25ms + 150ms); display: block; width: 100%; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--divider); }
 .bars i.peak { background: var(--primary); }
 .bars small { color: var(--muted); font-size: .7rem; }
 
@@ -285,7 +293,7 @@ summary { cursor: pointer; }
 .tile span { color: var(--muted); font-size: .85rem; }
 
 .months { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.months .tile { padding: 10px 12px; min-width: 0; }
+.months .tile { padding: 10px 12px; min-width: 0; animation: rise .4s ease-out both; animation-delay: calc(var(--i, 0) * 50ms + 100ms); }
 .months .tile b { font-size: .8rem; color: var(--primary); font-weight: 700; text-transform: uppercase; }
 .months .tile div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -302,3 +310,31 @@ summary { cursor: pointer; }
 .delta.down { color: var(--warning); }
 
 .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+
+/* song previews */
+.reveal { position: relative; width: fit-content; animation: pop .6s cubic-bezier(.2, .8, .2, 1) both; }
+.reveal .eq { position: absolute; right: 10px; bottom: 10px; padding: 6px; border-radius: var(--radius); background: rgba(0, 0, 0, .55); }
+
+.thumb-button { position: relative; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; border-radius: var(--card-radius); }
+.thumb-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--card-radius);
+  background: rgba(0, 0, 0, .5);
+  opacity: 0;
+  transition: opacity .15s;
+}
+.thumb-overlay svg { width: 55%; height: 55%; fill: currentColor; }
+.thumb-button:hover .thumb-overlay, .thumb-button:focus-visible .thumb-overlay, .playing .thumb-overlay { opacity: 1; }
+.playing .thumb-overlay svg, .thumb-overlay .eq { display: none; }
+.playing .thumb-overlay .eq { display: flex; }
+.playing .name { color: var(--primary); }
+
+.eq { display: flex; align-items: flex-end; gap: 2px; height: 18px; }
+.eq i { width: 4px; height: 100%; background: #fff; transform-origin: bottom; animation: eq .9s ease-in-out infinite alternate; }
+.eq i:nth-child(2) { animation-delay: -.3s; animation-duration: .7s; }
+.eq i:nth-child(3) { animation-delay: -.6s; animation-duration: 1.1s; }
+@keyframes eq { from { transform: scaleY(.2); } }
+[data-track]:not(.playing) > .eq { visibility: hidden; }
