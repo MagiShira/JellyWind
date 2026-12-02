@@ -18,7 +18,6 @@ public sealed class PlaybackActivityTests : IDisposable
         Execute("""
             CREATE TABLE PlaybackActivity (DateCreated DATETIME NOT NULL, UserId TEXT, ItemId TEXT, ItemType TEXT,
               ItemName TEXT, PlaybackMethod TEXT, ClientName TEXT, DeviceName TEXT, PlayDuration INT);
-            CREATE TABLE UserList (UserId TEXT);
             """);
         _db = new PlaybackActivity(_path);
     }
@@ -69,11 +68,24 @@ public sealed class PlaybackActivityTests : IDisposable
     }
 
     [Fact]
-    public void ReadsIgnoredUsers()
+    public void SkipsRowsWithUnreadableDates()
     {
-        Execute($"INSERT INTO UserList (UserId) VALUES ('{Bob:N}')");
-        Assert.True(_db.IsUserIgnored(Bob));
-        Assert.False(_db.IsUserIgnored(Alice));
+        Insert(Alice, "not a date", "Audio");
+        Insert(Alice, "2025-06-01 12:00:00", "Audio");
+
+        Assert.Single(_db.GetPlays(Alice, null, null));
+        Assert.Equal(new DateTimeOffset(new DateTime(2025, 6, 1, 12, 0, 0, DateTimeKind.Local)), _db.GetEarliestPlay(Alice));
+    }
+
+    [Fact]
+    public void ListsItemsPlayedBeforeADate()
+    {
+        Insert(Alice, "2023-06-01 12:00:00", "Audio");
+        Insert(Alice, "2023-06-02 12:00:00", "Audio");
+        Insert(Bob, "2023-06-01 12:00:00", "Audio");
+
+        Assert.Equal([Track.ToString("N")], _db.GetItemIds(Alice, new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        Assert.Empty(_db.GetItemIds(Alice, new DateTimeOffset(2023, 1, 1, 0, 0, 0, TimeSpan.Zero)));
     }
 
     private void Insert(Guid user, string date, string type) =>

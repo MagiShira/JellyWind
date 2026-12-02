@@ -123,7 +123,6 @@ function statusNotices(status) {
   if (status.Status === "Disabled") return { blocking: true, text: "Playback Reporting is disabled. Ask your server admin to enable it." };
   if (status.Status !== "Active") return { blocking: true, text: "This version of Playback Reporting doesn't work with your Jellyfin server. Ask your server admin to update it." };
   const notes = [];
-  if (status.UserIgnored) notes.push("Playback Reporting is set to ignore your account, so new listening isn't being recorded. Ask your server admin to remove you from its ignored users.");
   if (status.RetentionMonths !== null && status.RetentionMonths !== -1 && status.RetentionMonths < 24) {
     notes.push(`Playback Reporting only keeps ${status.RetentionMonths} months of history, so older listening is gone. Ask your server admin to raise its retention to at least 2 years.`);
   }
@@ -152,7 +151,7 @@ async function start() {
   }
 
   const latest = new Date().getFullYear();
-  const earliest = status.EarliestPlay ? new Date(status.EarliestPlay).getFullYear() : latest;
+  const earliest = status.EarliestPlay ? Math.min(latest, new Date(status.EarliestPlay).getFullYear()) : latest;
   const requested = Number(new URLSearchParams(location.search).get("year"));
   let year = requested >= earliest && requested <= latest ? requested : Math.max(earliest, defaultYear());
 

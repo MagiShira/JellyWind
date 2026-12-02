@@ -83,6 +83,9 @@ public class ReportBuilderTests
 
         Assert.Equal(2, report.Totals.Plays);
         Assert.Equal(8, report.Totals.Minutes);
+
+        var stalled = Build([new Play(1, "deleted", "?", DateTimeOffset.Parse("2025-02-02T12:00:00Z"), 86400, "", "", "")]);
+        Assert.Equal(20, stalled.Totals.Minutes);
         Assert.Single(report.TopTracks);
     }
 
@@ -117,12 +120,30 @@ public class ReportBuilderTests
     {
         var report = Build(
             [At(Song, "2025-02-01T12:00:00Z", 200), At(Duet, "2025-02-02T12:00:00Z", 180), At(Filler, "2025-02-03T12:00:00Z", 240)],
-            previous: [At(Song, "2024-02-01T12:00:00Z", 200), At(Filler, "2022-05-01T12:00:00Z", 240)]);
+            previous: [At(Song, "2024-02-01T12:00:00Z", 200)],
+            older: [Filler]);
 
         Assert.Equal(1, report.Discovery.NewArtists);
         Assert.Equal("Artist B", Assert.Single(report.Discovery.TopNewArtists).Name);
         Assert.Equal("Artist C", Assert.Single(report.Discovery.Comebacks).Name);
         Assert.Equal(["Artist A"], report.Discovery.Loyal);
+    }
+
+    [Fact]
+    public void NoDiscoveryWithoutEarlierHistory()
+    {
+        var report = Build([At(Song, "2025-02-01T12:00:00Z", 200)]);
+
+        Assert.Equal(0, report.Discovery.NewArtists);
+        Assert.Empty(report.Discovery.TopNewArtists);
+    }
+
+    [Fact]
+    public void SkippedOnlyArtistsAreNotNew()
+    {
+        var report = Build([At(Song, "2025-02-01T12:00:00Z", 200), At(Filler, "2025-02-02T12:00:00Z", 5)], older: [Song]);
+
+        Assert.Equal(0, report.Discovery.NewArtists);
     }
 
     [Fact]
@@ -143,10 +164,11 @@ public class ReportBuilderTests
         Assert.Equal([Filler.Id, Song.Id], report.PlaylistTrackIds);
     }
 
-    private static Report Build(Play[] plays, Play[]? previous = null, Favorite[]? favorites = null)
+    private static Report Build(Play[] plays, Play[]? previous = null, TrackInfo[]? older = null, Favorite[]? favorites = null)
     {
         var tracks = new[] { Song, Duet, Filler }.ToDictionary(t => t.Id.ToString("N"));
-        return ReportBuilder.Build(2025, "alice", Berlin, plays, previous ?? [], id => tracks.GetValueOrDefault(id), favorites ?? []);
+        var olderIds = (older ?? []).Select(t => t.Id.ToString("N"));
+        return ReportBuilder.Build(2025, "alice", Berlin, plays, previous ?? [], olderIds, id => tracks.GetValueOrDefault(id), favorites ?? []);
     }
 
     private static TrackInfo Track(string name, string[] artists, double seconds, string[] genres) =>

@@ -46,11 +46,16 @@ public class PlaybackActivity(string dbPath)
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
+            if (reader.IsDBNull(3) || !TryFromStored(reader.GetString(3), out var date))
+            {
+                continue;
+            }
+
             plays.Add(new Play(
                 reader.GetInt64(0),
                 reader.IsDBNull(1) ? string.Empty : reader.GetString(1),
                 reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
-                FromStored(reader.GetString(3)),
+                date,
                 reader.IsDBNull(4) ? 0 : reader.GetInt64(4),
                 reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
                 reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
@@ -64,18 +69,26 @@ public class PlaybackActivity(string dbPath)
     {
         using var connection = Open(SqliteOpenMode.ReadOnly);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT MIN(DateCreated) FROM PlaybackActivity WHERE UserId = @user AND ItemType = 'Audio'";
+        command.CommandText = "SELECT MIN(DateCreated) FROM PlaybackActivity WHERE UserId = @user AND ItemType = 'Audio' AND DateCreated >= '2000'";
         command.Parameters.AddWithValue("@user", userId.ToString("N"));
-        return command.ExecuteScalar() is string value ? FromStored(value) : null;
+        return command.ExecuteScalar() is string value && TryFromStored(value, out var date) ? date : null;
     }
 
-    public bool IsUserIgnored(Guid userId)
+    public HashSet<string> GetItemIds(Guid userId, DateTimeOffset end)
     {
         using var connection = Open(SqliteOpenMode.ReadOnly);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1 FROM UserList WHERE UserId = @user";
+        command.CommandText = "SELECT DISTINCT ItemId FROM PlaybackActivity WHERE UserId = @user AND ItemType = 'Audio' AND DateCreated < @end AND ItemId IS NOT NULL";
         command.Parameters.AddWithValue("@user", userId.ToString("N"));
-        return command.ExecuteScalar() is not null;
+        command.Parameters.AddWithValue("@end", ToStored(end));
+        var ids = new HashSet<string>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
+
+        return ids;
     }
 
     /// <returns>Number of rows inserted; rows already present (same user, item, timestamp) are skipped.</returns>
@@ -159,6 +172,10 @@ public class PlaybackActivity(string dbPath)
     private static string ToStored(DateTimeOffset value) =>
         value.LocalDateTime.ToString(LocalFormat, CultureInfo.InvariantCulture);
 
-    private static DateTimeOffset FromStored(string value) =>
-        DateTime.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal);
+    private static bool TryFromStored(string value, out DateTimeOffset date)
+    {
+        var ok = DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var utc);
+        date = ok ? new DateTimeOffset(utc, TimeSpan.Zero) : default;
+        return ok;
+    }
 }

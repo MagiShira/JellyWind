@@ -56,13 +56,15 @@ public static class ReportBuilder
     private const int TopCount = 10;
     private const int PlaylistCount = 50;
     private const double SkipSeconds = 30;
+    private const double MaxUnknownSeconds = 20 * 60;
 
     public static Report Build(
         int year,
         string userName,
         TimeZoneInfo zone,
         IReadOnlyList<Play> plays,
-        IReadOnlyList<Play> earlierPlays,
+        IReadOnlyList<Play> previousYearPlays,
+        IEnumerable<string> olderItemIds,
         Func<string, TrackInfo?> lookup,
         IEnumerable<Favorite> favorites)
     {
@@ -80,8 +82,8 @@ public static class ReportBuilder
 
         var listens = Resolve(plays, Cached, zone);
         var known = listens.Where(l => l.Track is not null).ToList();
-        var earlier = Resolve(earlierPlays, Cached, zone);
-        var previousYear = earlier.Where(l => l.Local.Year == year - 1).ToList();
+        var previousYear = Resolve(previousYearPlays, Cached, zone);
+        var older = olderItemIds.Select(Cached).OfType<TrackInfo>().ToList();
 
         var monthSeconds = new double[12];
         var hourSeconds = new double[24];
@@ -117,7 +119,7 @@ public static class ReportBuilder
                 .Select(f => new FavoriteTrack(f.Track.Id, f.Track.Name, ArtistName(f.Track), f.Track.AlbumId))
                 .ToList(),
             previousYear.Count == 0 ? null : TotalsOf(previousYear),
-            DiscoveryOf(known, earlier, previousYear, year),
+            DiscoveryOf(known, previousYear, older),
             Enumerable.Range(1, 12).Select(month =>
             {
                 var inMonth = known.Where(l => l.Local.Month == month).ToList();
@@ -130,12 +132,18 @@ public static class ReportBuilder
             TopTracks(known, PlaylistCount).Select(t => t.Id).ToList());
     }
 
-    private static Discovery DiscoveryOf(List<Listen> known, List<Listen> earlier, List<Listen> previousYear, int year)
+    private static Discovery DiscoveryOf(List<Listen> known, List<Listen> previousYear, List<TrackInfo> older)
     {
-        var ranked = TopArtists(known, int.MaxValue);
-        var heardBefore = ArtistSet(earlier);
-        var heardLastYear = ArtistSet(previousYear);
-        var heardBeforeLastYear = ArtistSet(earlier.Where(l => l.Local.Year < year - 1));
+        // with no earlier history every artist would look new
+        if (previousYear.Count == 0 && older.Count == 0)
+        {
+            return new Discovery(0, [], [], []);
+        }
+
+        var ranked = TopArtists(known, int.MaxValue).Where(a => a.Plays > 0).ToList();
+        var heardLastYear = ArtistSet(previousYear.Where(l => l.Track is not null).Select(l => l.Track!));
+        var heardBeforeLastYear = ArtistSet(older);
+        var heardBefore = heardLastYear.Union(heardBeforeLastYear, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var newArtists = ranked.Where(a => !heardBefore.Contains(a.Name)).ToList();
         var topLastYear = TopArtists(previousYear.Where(l => l.Track is not null).ToList(), TopCount).Select(a => a.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -146,8 +154,8 @@ public static class ReportBuilder
             ranked.Take(TopCount).Where(a => topLastYear.Contains(a.Name)).Select(a => a.Name).ToList());
     }
 
-    private static HashSet<string> ArtistSet(IEnumerable<Listen> listens) =>
-        listens.Where(l => l.Track is not null).SelectMany(l => l.Track!.Artists).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    private static HashSet<string> ArtistSet(IEnumerable<TrackInfo> tracks) =>
+        tracks.SelectMany(t => t.Artists).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private sealed record Listen(TrackInfo? Track, DateTime Local, double Seconds, bool Skipped);
 
@@ -158,11 +166,7 @@ public static class ReportBuilder
             var track = lookup(play.ItemId);
 
             // Playback Reporting over-counts paused or stalled sessions; never credit more than the track's length
-            double seconds = Math.Max(0, play.PlayDuration);
-            if (track is { RuntimeSeconds: > 0 })
-            {
-                seconds = Math.Min(seconds, track.RuntimeSeconds);
-            }
+            double seconds = Math.Min(Math.Max(0, play.PlayDuration), track is { RuntimeSeconds: > 0 } ? track.RuntimeSeconds : MaxUnknownSeconds);
 
             var skipped = seconds < SkipSeconds && (track is null || seconds < track.RuntimeSeconds / 2);
             return new Listen(track, TimeZoneInfo.ConvertTime(play.DateCreated, zone).DateTime, seconds, skipped);

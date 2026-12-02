@@ -21,7 +21,6 @@ public record PlaybackReportingStatus(
     string? Version,
     string? Status,
     int? RetentionMonths,
-    bool UserIgnored,
     DateTimeOffset? EarliestPlay);
 
 public record OfflineImportResult(int Received, int Inserted, int Rejected);
@@ -71,7 +70,7 @@ public class JellywindController(
 
     [HttpGet("Report")]
     [Authorize]
-    public async Task<ActionResult<Report>> GetReport([FromQuery, Required] int year, [FromQuery] string? timeZone)
+    public async Task<ActionResult<Report>> GetReport([FromQuery, Required, Range(MinYear, 9998)] int year, [FromQuery] string? timeZone)
     {
         var db = Db;
         if (!db.Exists)
@@ -103,7 +102,8 @@ public class JellywindController(
             user.Username,
             zone,
             db.GetPlays(auth.UserId, start, end),
-            db.GetPlays(auth.UserId, null, start),
+            db.GetPlays(auth.UserId, YearStart(year - 1, zone), start),
+            db.GetItemIds(auth.UserId, YearStart(year - 1, zone)),
             id => Guid.TryParse(id, out var guid) && libraryManager.GetItemById(guid) is AudioItem track && track.IsVisible(user)
                 ? ToTrackInfo(track)
                 : null,
@@ -121,18 +121,16 @@ public class JellywindController(
             .FirstOrDefault();
         if (plugin is null)
         {
-            return new PlaybackReportingStatus(false, null, null, null, false, null);
+            return new PlaybackReportingStatus(false, null, null, null, null);
         }
 
         var db = Db;
-        var hasDb = db.Exists;
         return new PlaybackReportingStatus(
             true,
             plugin.Version.ToString(),
             plugin.Manifest.Status.ToString(),
             plugin.Manifest.Status == PluginStatus.Active ? GetRetentionMonths() : null,
-            hasDb && db.IsUserIgnored(userId),
-            hasDb ? db.GetEarliestPlay(userId) : null);
+            db.Exists ? db.GetEarliestPlay(userId) : null);
     }
 
     [HttpPost("Plays/Offline")]
