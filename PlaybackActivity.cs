@@ -5,7 +5,7 @@ namespace Jellywind;
 
 public record Play(long RowId, string ItemId, string ItemName, DateTimeOffset DateCreated, long PlayDuration, string DeviceName, string ClientName, string PlaybackMethod);
 
-public record OfflinePlay(Guid ItemId, string ItemName, DateTimeOffset DateCreated, long PlayDuration, string ClientName, string DeviceName);
+public record OfflinePlay(Guid ItemId, string? ItemName, DateTimeOffset DateCreated, long PlayDuration, string? ClientName, string? DeviceName);
 
 /// <summary>
 /// Reads and writes the Playback Reporting plugin's database (playback_reporting.db).
@@ -79,18 +79,31 @@ public class PlaybackActivity(string dbPath)
     }
 
     /// <returns>Number of rows inserted; rows already present (same user, item, timestamp) are skipped.</returns>
-    public int AddOfflinePlays(Guid userId, IEnumerable<OfflinePlay> plays)
+    public int AddOfflinePlays(Guid userId, IReadOnlyList<OfflinePlay> plays)
     {
+        if (plays.Count == 0)
+        {
+            return 0;
+        }
+
+        var user = userId.ToString("N");
         using var connection = Open(SqliteOpenMode.ReadWrite);
+
+        var existing = new HashSet<(string, string)>();
+        using (var query = connection.CreateCommand())
+        {
+            query.CommandText = "SELECT ItemId, DateCreated FROM PlaybackActivity WHERE UserId = @user AND DateCreated >= @from AND DateCreated <= @to";
+            query.Parameters.AddWithValue("@user", user);
+            query.Parameters.AddWithValue("@from", ToStored(plays.Min(p => p.DateCreated)));
+            query.Parameters.AddWithValue("@to", ToStored(plays.Max(p => p.DateCreated)));
+            using var reader = query.ExecuteReader();
+            while (reader.Read())
+            {
+                existing.Add((reader.IsDBNull(0) ? string.Empty : reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
         using var transaction = connection.BeginTransaction();
-
-        using var exists = connection.CreateCommand();
-        exists.Transaction = transaction;
-        exists.CommandText = "SELECT 1 FROM PlaybackActivity WHERE UserId = @user AND ItemId = @item AND DateCreated = @date";
-        var existsUser = exists.Parameters.Add("@user", SqliteType.Text);
-        var existsItem = exists.Parameters.Add("@item", SqliteType.Text);
-        var existsDate = exists.Parameters.Add("@date", SqliteType.Text);
-
         using var insert = connection.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """
@@ -106,17 +119,12 @@ public class PlaybackActivity(string dbPath)
         var insertDevice = insert.Parameters.Add("@device", SqliteType.Text);
         var insertDuration = insert.Parameters.Add("@duration", SqliteType.Integer);
 
-        var user = userId.ToString("N");
         var inserted = 0;
         foreach (var play in plays)
         {
             var item = play.ItemId.ToString("N");
             var date = ToStored(play.DateCreated);
-
-            existsUser.Value = user;
-            existsItem.Value = item;
-            existsDate.Value = date;
-            if (exists.ExecuteScalar() is not null)
+            if (!existing.Add((item, date)))
             {
                 continue;
             }
@@ -124,9 +132,9 @@ public class PlaybackActivity(string dbPath)
             insertDate.Value = date;
             insertUser.Value = user;
             insertItem.Value = item;
-            insertName.Value = play.ItemName;
-            insertClient.Value = play.ClientName;
-            insertDevice.Value = play.DeviceName;
+            insertName.Value = play.ItemName ?? string.Empty;
+            insertClient.Value = play.ClientName ?? string.Empty;
+            insertDevice.Value = play.DeviceName ?? string.Empty;
             insertDuration.Value = play.PlayDuration;
             inserted += insert.ExecuteNonQuery();
         }

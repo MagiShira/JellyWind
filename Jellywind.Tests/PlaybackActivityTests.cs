@@ -49,7 +49,7 @@ public sealed class PlaybackActivityTests : IDisposable
         var when = new DateTimeOffset(2025, 3, 4, 5, 6, 7, TimeSpan.Zero);
         var play = new OfflinePlay(Track, "A - B (C)", when, 180, "Finamp", "Phone");
 
-        Assert.Equal(1, _db.AddOfflinePlays(Alice, [play]));
+        Assert.Equal(1, _db.AddOfflinePlays(Alice, [play, play]));
         Assert.Equal(0, _db.AddOfflinePlays(Alice, [play]));
         Assert.Equal(1, _db.AddOfflinePlays(Bob, [play]));
 
@@ -57,6 +57,15 @@ public sealed class PlaybackActivityTests : IDisposable
         Assert.Equal(when, stored.DateCreated);
         Assert.Equal(Track.ToString("N"), stored.ItemId);
         Assert.Equal("OfflinePlay", stored.PlaybackMethod);
+    }
+
+    [Fact]
+    public void OfflineImportAcceptsMissingNames()
+    {
+        var play = new OfflinePlay(Track, null, new DateTimeOffset(2025, 3, 4, 5, 6, 7, TimeSpan.Zero), 180, null, null);
+
+        Assert.Equal(1, _db.AddOfflinePlays(Alice, [play]));
+        Assert.Equal(string.Empty, Assert.Single(_db.GetPlays(Alice, null, null)).DeviceName);
     }
 
     [Fact]

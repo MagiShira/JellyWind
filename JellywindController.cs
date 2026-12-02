@@ -39,6 +39,7 @@ public class JellywindController(
     private static readonly Guid PlaybackReportingId = new("5c534381-91a3-43cb-907a-35aa02eb9d2c");
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
     private const int MaxOfflinePlays = 5000;
+    private const int MinYear = 2000;
 
     private PlaybackActivity Db => new(Path.Combine(appPaths.DataPath, "playback_reporting.db"));
 
@@ -136,7 +137,7 @@ public class JellywindController(
 
     [HttpPost("Plays/Offline")]
     [Authorize]
-    public async Task<ActionResult<OfflineImportResult>> ImportOfflinePlays([FromBody, Required] List<OfflinePlay> plays)
+    public async Task<ActionResult<OfflineImportResult>> ImportOfflinePlays([FromBody, Required] List<OfflinePlay?> plays)
     {
         if (plays.Count > MaxOfflinePlays)
         {
@@ -156,10 +157,13 @@ public class JellywindController(
         }
 
         var now = DateTimeOffset.UtcNow;
+        var earliest = new DateTimeOffset(MinYear, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var accepted = new List<OfflinePlay>();
         foreach (var play in plays)
         {
-            if (play.DateCreated > now
+            if (play is null
+                || play.DateCreated > now
+                || play.DateCreated < earliest
                 || libraryManager.GetItemById(play.ItemId) is not AudioItem track
                 || !track.IsVisible(auth.User))
             {
@@ -167,10 +171,15 @@ public class JellywindController(
             }
 
             var runtime = (long)TimeSpan.FromTicks(track.RunTimeTicks ?? 0).TotalSeconds;
+            var duration = runtime <= 0 ? Math.Max(0, play.PlayDuration)
+                : play.PlayDuration > 0 ? Math.Min(play.PlayDuration, runtime)
+                : runtime;
             accepted.Add(play with
             {
                 ItemName = $"{string.Join(", ", track.Artists)} - {track.Name} ({track.Album})",
-                PlayDuration = play.PlayDuration > 0 ? Math.Min(play.PlayDuration, runtime) : runtime,
+                // offline players record when playback stopped; Playback Reporting stores when it started
+                DateCreated = play.DateCreated.AddSeconds(-duration),
+                PlayDuration = duration,
                 ClientName = Truncate(play.ClientName),
                 DeviceName = Truncate(play.DeviceName),
             });

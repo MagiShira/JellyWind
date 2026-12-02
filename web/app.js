@@ -183,7 +183,7 @@ function offlineImport() {
     if (!file) return;
     result.textContent = "Importing…";
     try {
-      const plays = parseOfflinePlays(await file.text());
+      const { plays, otherUser } = parseOfflinePlays(await file.text());
       let inserted = 0;
       let rejected = 0;
       for (let i = 0; i < plays.length; i += 1000) {
@@ -198,7 +198,8 @@ function offlineImport() {
       const duplicates = plays.length - inserted - rejected;
       result.textContent = `Added ${fmt(inserted)} plays` +
         (duplicates ? `, ${fmt(duplicates)} were already there` : "") +
-        (rejected ? `, ${fmt(rejected)} didn't match a track you can see` : "") + ".";
+        (rejected ? `, ${fmt(rejected)} didn't match a track you can see` : "") +
+        (otherUser ? `, ${fmt(otherUser)} belong to another account and were skipped` : "") + ".";
     } catch (err) {
       result.textContent = `Import failed: ${err.message}`;
     }
@@ -214,23 +215,30 @@ function offlineImport() {
   );
 }
 
+// Finamp's timestamp is when playback stopped; the server turns it into a start time
 function parseOfflinePlays(text) {
-  return text.split(/\r?\n/).filter((line) => line.trim()).flatMap((line) => {
+  const sameId = (a, b) => a.replaceAll("-", "").toLowerCase() === b.replaceAll("-", "").toLowerCase();
+  let otherUser = 0;
+  const plays = text.split(/\r?\n/).filter((line) => line.trim()).flatMap((line) => {
     try {
       const row = JSON.parse(line);
       if (!row.item_id || !row.timestamp) return [];
+      if (row.user_id && !sameId(String(row.user_id), user.Id)) {
+        otherUser++;
+        return [];
+      }
       return [{
         ItemId: row.item_id,
-        ItemName: "",
         DateCreated: new Date(Number(row.timestamp) * 1000).toISOString(),
         PlayDuration: 0,
-        ClientName: row.client ?? "Finamp",
+        ClientName: "Finamp",
         DeviceName: typeof row.device === "object" ? row.device?.name : row.device,
       }];
     } catch {
       return [];
     }
   });
+  return { plays, otherUser };
 }
 
 // --- the slideshow
