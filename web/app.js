@@ -369,7 +369,7 @@ async function playTrack(id) {
   }
   if (target !== loaded) {
     loaded = target;
-    audio.src = `${server}/Audio/${target}/universal?UserId=${user.Id}&api_key=${token}` +
+    audio.src = `${server}/Audio/${target}/universal?UserId=${user.Id}&ApiKey=${token}` +
       "&Container=opus,webm|opus,mp3,aac,m4a|aac,flac,ogg,wav&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3";
   }
   audio.volume = 0;
@@ -521,7 +521,7 @@ function playlistButton(report) {
       const created = await api("Playlists", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ Name: `Jellywind ${report.Year}`, Ids: report.PlaylistTrackIds, UserId: user.Id, MediaType: "Audio" }),
+        body: JSON.stringify({ Name: `Jellywind ${report.Year}`, Ids: report.PlaylistTrackIds, UserId: user.Id, MediaType: "Audio", IsPublic: false }),
       });
       button.replaceWith(el("a", { class: "button secondary", href: `${server}/web/#/details?id=${created.Id}` }, "Open your playlist"));
     } catch (err) {
