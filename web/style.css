@@ -212,13 +212,18 @@ summary { cursor: pointer; }
   user-select: none;
   animation: rise .35s ease-out;
 }
+/* a transform would make the slide the fixed backdrop's containing block and clip it */
+.slide:has(> .backdrop) { animation-name: fade; }
+.slide:focus { outline: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes fade { from { opacity: 0; } }
 @keyframes grow { from { transform: scaleY(0); } }
 @keyframes pop { from { opacity: 0; transform: scale(.85); } }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
 
+[hidden] { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .backdrop {
@@ -290,7 +295,7 @@ summary { cursor: pointer; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
 .tile { background: var(--surface); border-radius: var(--card-radius); padding: 14px; text-align: left; }
 .tile b { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; }
-.tile span { color: var(--muted); font-size: .85rem; }
+.tile > span { color: var(--muted); font-size: .85rem; }
 
 .months { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .months .tile { padding: 10px 12px; min-width: 0; animation: rise .4s ease-out both; animation-delay: calc(var(--i, 0) * 50ms + 100ms); }
