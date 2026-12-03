@@ -104,7 +104,7 @@ public class JellywindController(
             db.GetPlays(auth.UserId, start, end),
             db.GetPlays(auth.UserId, YearStart(year - 1, zone), start),
             db.GetItemIds(auth.UserId, YearStart(year - 1, zone)),
-            id => Guid.TryParse(id, out var guid) && libraryManager.GetItemById(guid) is AudioItem track && track.IsVisible(user)
+            id => Guid.TryParse(id, out var guid) && libraryManager.GetItemById<AudioItem>(guid, user) is { } track
                 ? ToTrackInfo(track)
                 : null,
             favorites);
@@ -162,8 +162,7 @@ public class JellywindController(
             if (play is null
                 || play.DateCreated > now
                 || play.DateCreated < earliest
-                || libraryManager.GetItemById(play.ItemId) is not AudioItem track
-                || !track.IsVisible(auth.User))
+                || libraryManager.GetItemById<AudioItem>(play.ItemId, auth.User) is not { } track)
             {
                 continue;
             }
