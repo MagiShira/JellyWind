@@ -8,7 +8,7 @@ description: >
   A yearly listening recap for every user on your server, built from
   Playback Reporting history and served at /Jellywind/.
 category: "General"
-owner: "jellywind"
+owner: "MagiShira"
 artifacts:
   - "Jellywind.dll"
 changelog: >
