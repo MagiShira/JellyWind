@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="web/*" LogicalName="web/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Configuration/configPage.html" />
   </ItemGroup>
 
 </Project>

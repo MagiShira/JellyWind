@@ -19,6 +19,7 @@ const ICONS = {
 
 let token;
 let user;
+let hideServerAddress = false;
 const audio = new Audio();
 
 // --- tiny DOM helper: never builds HTML from strings, so names from the library can't inject markup
@@ -160,6 +161,7 @@ async function start() {
 
   const status = await api(`Jellywind/Status?${forViewed()}`);
   const notice = statusNotices(status, user.Policy?.IsAdministrator);
+  hideServerAddress = status.HideServerAddress === true;
   if (notice.blocking) {
     show(el("div", { class: "center stack" },
       el("h2", {}, "Jellywind can't run yet"),
@@ -630,7 +632,7 @@ async function shareImage(report) {
   };
   list("Top songs", report.TopTracks.map((x) => `${x.Name} · ${x.Artist}`), 900);
   list("Top artists", report.TopArtists.map((x) => x.Name), 1360);
-  text(server.replace(/^https?:\/\//, ""), 80, 1790, 34, 400, color("--text"));
+  if (!hideServerAddress) text(server.replace(/^https?:\/\//, ""), 80, 1790, 34, 400, color("--text"));
   const brand = text("Jellywind", 80, 1850, 32, 700, color("--primary"));
   text(`· ${REPO}`, 80 + brand + 14, 1850, 32, 400, color("--text-2"), 920 - brand - 14);
 

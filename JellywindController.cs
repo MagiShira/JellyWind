@@ -23,7 +23,8 @@ public record PlaybackReportingStatus(
     string? Version,
     string? Status,
     int? RetentionMonths,
-    DateTimeOffset? EarliestPlay);
+    DateTimeOffset? EarliestPlay,
+    bool HideServerAddress);
 
 public record OfflineImportResult(int Received, int Inserted, int Rejected);
 
@@ -42,6 +43,8 @@ public class JellywindController(
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
     private const int MaxOfflinePlays = 5000;
     private const int MinYear = 2000;
+
+    private static bool HideServerAddress => Plugin.Instance?.Configuration.HideServerAddress ?? false;
 
     private PlaybackActivity Db => new(Path.Combine(appPaths.DataPath, "playback_reporting.db"));
 
@@ -129,7 +132,7 @@ public class JellywindController(
             .FirstOrDefault();
         if (plugin is null)
         {
-            return new PlaybackReportingStatus(false, null, null, null, null);
+            return new PlaybackReportingStatus(false, null, null, null, null, HideServerAddress);
         }
 
         var db = Db;
@@ -138,7 +141,8 @@ public class JellywindController(
             plugin.Version.ToString(),
             plugin.Manifest.Status.ToString(),
             plugin.Manifest.Status == PluginStatus.Active ? GetRetentionMonths() : null,
-            db.Exists ? db.GetEarliestPlay(user.Id) : null);
+            db.Exists ? db.GetEarliestPlay(user.Id) : null,
+            HideServerAddress);
     }
 
     [HttpPost("Plays/Offline")]

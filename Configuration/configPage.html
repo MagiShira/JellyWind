@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Jellywind</title>
+</head>
+<body>
+    <div id="JellywindConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-button,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="JellywindConfigForm">
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="HideServerAddress" type="checkbox" is="emby-checkbox" />
+                            <span>Hide the server address on shared images</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">The summary image users can save and share shows this server's address unless this is checked.</div>
+                    </div>
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            var JellywindPluginId = '0b5ef0a8-6935-44db-a9cb-dca4146e8d20';
+
+            document.querySelector('#JellywindConfigPage').addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(JellywindPluginId).then(function (config) {
+                    document.querySelector('#HideServerAddress').checked = config.HideServerAddress;
+                    Dashboard.hideLoadingMsg();
+                });
+            });
+
+            document.querySelector('#JellywindConfigForm').addEventListener('submit', function (e) {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(JellywindPluginId).then(function (config) {
+                    config.HideServerAddress = document.querySelector('#HideServerAddress').checked;
+                    ApiClient.updatePluginConfiguration(JellywindPluginId, config).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                    });
+                });
+                e.preventDefault();
+                return false;
+            });
+        </script>
+    </div>
+</body>
+</html>
