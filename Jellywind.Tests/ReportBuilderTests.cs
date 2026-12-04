@@ -164,6 +164,20 @@ public class ReportBuilderTests
         Assert.Equal([Filler.Id, Song.Id], report.PlaylistTrackIds);
     }
 
+    [Fact]
+    public void RanksClientsByListeningTime()
+    {
+        var report = Build(
+            [
+                At(Song, "2025-04-01T12:00:00Z", 200, "Finamp"),
+                At(Filler, "2025-04-02T12:00:00Z", 240, "finamp"),
+                At(Duet, "2025-04-03T12:00:00Z", 180, "Jellyfin Web"),
+                At(Song, "2025-04-04T12:00:00Z", 100, ""),
+            ]);
+
+        Assert.Equal([("Finamp", 2, 7), ("Jellyfin Web", 1, 3), ("Unknown app", 1, 2)], report.TopClients.Select(c => (c.Name, c.Plays, c.Minutes)));
+    }
+
     private static Report Build(Play[] plays, Play[]? previous = null, TrackInfo[]? older = null, Favorite[]? favorites = null)
     {
         var tracks = new[] { Song, Duet, Filler }.ToDictionary(t => t.Id.ToString("N"));
@@ -174,6 +188,6 @@ public class ReportBuilderTests
     private static TrackInfo Track(string name, string[] artists, double seconds, string[] genres) =>
         new(Guid.NewGuid(), name, artists, Guid.NewGuid(), name + " album", artists[0], genres, seconds);
 
-    private static Play At(TrackInfo track, string utc, long seconds) =>
-        new(0, track.Id.ToString("N"), track.Name, DateTimeOffset.Parse(utc), seconds, "device", "client", "DirectPlay");
+    private static Play At(TrackInfo track, string utc, long seconds, string client = "client") =>
+        new(0, track.Id.ToString("N"), track.Name, DateTimeOffset.Parse(utc), seconds, "device", client, "DirectPlay");
 }

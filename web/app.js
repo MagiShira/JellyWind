@@ -664,6 +664,8 @@ function buildSlides(r) {
   const minutes = (n) => `${fmt(n)} min`;
   const highlights = r.MonthlyHighlights.filter((m) => m.TopTrack);
   const saved = {};
+  const apps = r.TopClients ?? [];
+  const share = (c) => `${Math.round((c.Minutes / Math.max(t.Minutes, 1)) * 100)}%`;
   const slide = (build, track) => ({ content: build, track });
   const artistTrack = (name) => r.TopTracks.find((x) => x.Artist.split(", ").includes(name))?.Id;
   const songs = { thumb: (x) => itemImage(x.AlbumId), name: (x) => x.Name, sub: (x) => x.Artist, track: (x) => x.Id };
@@ -707,6 +709,12 @@ function buildSlides(r) {
       el("h1", {}, timeOfDay(peakHour)),
       el("p", { class: "muted" }, `Most of your listening happened around ${hourName(peakHour)}.`),
       barChart(r.Hours, r.Hours.map((_, h) => (h % 6 === 0 ? String(h) : "")), r.Hours.map((_, h) => hourName(h))),
+    ]),
+    apps[0]?.Minutes > 0 && slide(() => [
+      el("p", { class: "kicker" }, "Your go-to app was"),
+      el("h1", {}, apps[0].Name),
+      el("p", { class: "muted" }, apps.length === 1 ? "Every minute of your listening went through it." : `${share(apps[0])} of your listening went through it.`),
+      apps.length > 1 && rankedList(apps, { name: (c) => c.Name, sub: (c) => count(c.Plays, "play"), stat: (c) => share(c) }),
     ]),
     quizSlide(r.TopTracks),
     topTrack && slide(() => [

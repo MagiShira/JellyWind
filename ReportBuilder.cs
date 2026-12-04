@@ -24,6 +24,8 @@ public record RankedArtist(string Name, int Plays, int Minutes);
 
 public record RankedGenre(string Name, int Plays, int Minutes);
 
+public record RankedClient(string Name, int Plays, int Minutes);
+
 public record SkippedTrack(Guid Id, string Name, string Artist, Guid? AlbumId, int Skips, int Plays);
 
 public record FavoriteTrack(Guid Id, string Name, string Artist, Guid? AlbumId);
@@ -48,7 +50,8 @@ public record Report(
     Totals? PreviousYear,
     Discovery Discovery,
     List<MonthHighlight> MonthlyHighlights,
-    List<Guid> PlaylistTrackIds);
+    List<Guid> PlaylistTrackIds,
+    List<RankedClient> TopClients);
 
 /// <summary>Turns one user's Playback Reporting rows into a year-in-review report.</summary>
 public static class ReportBuilder
@@ -129,7 +132,13 @@ public static class ReportBuilder
                     TopTracks(inMonth, 1).FirstOrDefault(),
                     TopArtists(inMonth, 1).FirstOrDefault()?.Name);
             }).ToList(),
-            TopTracks(known, PlaylistCount).Select(t => t.Id).ToList());
+            TopTracks(known, PlaylistCount).Select(t => t.Id).ToList(),
+            Rank(
+                listens.GroupBy(l => l.Client, StringComparer.OrdinalIgnoreCase),
+                g => new RankedClient(g.First().Client, PlayCount(g), Minutes(g.Sum(l => l.Seconds))),
+                c => c.Minutes,
+                c => c.Plays,
+                5));
     }
 
     private static Discovery DiscoveryOf(List<Listen> known, List<Listen> previousYear, List<TrackInfo> older)
@@ -157,7 +166,7 @@ public static class ReportBuilder
     private static HashSet<string> ArtistSet(IEnumerable<TrackInfo> tracks) =>
         tracks.SelectMany(t => t.Artists).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    private sealed record Listen(TrackInfo? Track, DateTime Local, double Seconds, bool Skipped);
+    private sealed record Listen(TrackInfo? Track, DateTime Local, double Seconds, bool Skipped, string Client);
 
     private static List<Listen> Resolve(IReadOnlyList<Play> plays, Func<string, TrackInfo?> lookup, TimeZoneInfo zone)
     {
@@ -169,7 +178,8 @@ public static class ReportBuilder
             double seconds = Math.Min(Math.Max(0, play.PlayDuration), track is { RuntimeSeconds: > 0 } ? track.RuntimeSeconds : MaxUnknownSeconds);
 
             var skipped = seconds < SkipSeconds && (track is null || seconds < track.RuntimeSeconds / 2);
-            return new Listen(track, TimeZoneInfo.ConvertTime(play.DateCreated, zone).DateTime, seconds, skipped);
+            var client = string.IsNullOrWhiteSpace(play.ClientName) ? "Unknown app" : play.ClientName;
+            return new Listen(track, TimeZoneInfo.ConvertTime(play.DateCreated, zone).DateTime, seconds, skipped, client);
         }).ToList();
     }
 

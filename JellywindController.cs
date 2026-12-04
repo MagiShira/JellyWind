@@ -189,7 +189,7 @@ public class JellywindController(
                 // offline players record when playback stopped; Playback Reporting stores when it started
                 DateCreated = play.DateCreated.AddSeconds(-duration),
                 PlayDuration = duration,
-                ClientName = Truncate(play.ClientName),
+                ClientName = Truncate(play.ClientName, "Unknown app"),
                 DeviceName = Truncate(play.DeviceName),
             });
         }
@@ -259,6 +259,6 @@ public class JellywindController(
         }
     }
 
-    private static string Truncate(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? "Unknown" : value.Length > 200 ? value[..200] : value;
+    private static string Truncate(string? value, string fallback = "Unknown") =>
+        string.IsNullOrWhiteSpace(value) ? fallback : value.Length > 200 ? value[..200] : value;
 }
