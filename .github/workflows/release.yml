@@ -3,6 +3,16 @@ name: Release
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release'
+        required: true
+        default: 'v1.0.0'
+      notes:
+        description: 'Release notes'
+        required: true
+        default: 'Initial release'
 
 permissions:
   contents: write
