@@ -1,7 +1,9 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
+using Jellyfin.Data;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Controller.Entities;
@@ -33,7 +35,8 @@ public class JellywindController(
     IPluginManager pluginManager,
     IConfigurationManager configManager,
     ILibraryManager libraryManager,
-    IUserDataManager userDataManager) : ControllerBase
+    IUserDataManager userDataManager,
+    IUserManager userManager) : ControllerBase
 {
     private static readonly Guid PlaybackReportingId = new("5c534381-91a3-43cb-907a-35aa02eb9d2c");
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
@@ -70,7 +73,7 @@ public class JellywindController(
 
     [HttpGet("Report")]
     [Authorize]
-    public async Task<ActionResult<Report>> GetReport([FromQuery, Required, Range(MinYear, 9998)] int year, [FromQuery] string? timeZone)
+    public async Task<ActionResult<Report>> GetReport([FromQuery, Required, Range(MinYear, 9998)] int year, [FromQuery] string? timeZone, [FromQuery] Guid? userId)
     {
         var db = Db;
         if (!db.Exists)
@@ -78,10 +81,10 @@ public class JellywindController(
             return NoPlaybackReporting();
         }
 
-        var auth = await authContext.GetAuthorizationInfo(Request);
-        if (auth.User is not { } user)
+        var (user, error) = await ResolveUser(userId);
+        if (user is null)
         {
-            return NoUser();
+            return error!;
         }
 
         var zone = FindZone(timeZone);
@@ -101,9 +104,9 @@ public class JellywindController(
             year,
             user.Username,
             zone,
-            db.GetPlays(auth.UserId, start, end),
-            db.GetPlays(auth.UserId, YearStart(year - 1, zone), start),
-            db.GetItemIds(auth.UserId, YearStart(year - 1, zone)),
+            db.GetPlays(user.Id, start, end),
+            db.GetPlays(user.Id, YearStart(year - 1, zone), start),
+            db.GetItemIds(user.Id, YearStart(year - 1, zone)),
             id => Guid.TryParse(id, out var guid) && libraryManager.GetItemById<AudioItem>(guid, user) is { } track
                 ? ToTrackInfo(track)
                 : null,
@@ -112,9 +115,14 @@ public class JellywindController(
 
     [HttpGet("Status")]
     [Authorize]
-    public async Task<ActionResult<PlaybackReportingStatus>> GetStatus()
+    public async Task<ActionResult<PlaybackReportingStatus>> GetStatus([FromQuery] Guid? userId)
     {
-        var userId = (await authContext.GetAuthorizationInfo(Request)).UserId;
+        var (user, error) = await ResolveUser(userId);
+        if (user is null)
+        {
+            return error!;
+        }
+
         var plugin = pluginManager.Plugins
             .Where(p => p.Id == PlaybackReportingId)
             .OrderByDescending(p => p.Version)
@@ -130,7 +138,7 @@ public class JellywindController(
             plugin.Version.ToString(),
             plugin.Manifest.Status.ToString(),
             plugin.Manifest.Status == PluginStatus.Active ? GetRetentionMonths() : null,
-            db.Exists ? db.GetEarliestPlay(userId) : null);
+            db.Exists ? db.GetEarliestPlay(user.Id) : null);
     }
 
     [HttpPost("Plays/Offline")]
@@ -184,6 +192,28 @@ public class JellywindController(
 
         var inserted = db.AddOfflinePlays(auth.UserId, accepted);
         return new OfflineImportResult(plays.Count, inserted, plays.Count - accepted.Count);
+    }
+
+    // the caller, or for administrators any user they name
+    private async Task<(User? User, ActionResult? Error)> ResolveUser(Guid? userId)
+    {
+        var caller = (await authContext.GetAuthorizationInfo(Request)).User;
+        if (caller is null)
+        {
+            return (null, NoUser());
+        }
+
+        if (userId is not { } id || id == caller.Id)
+        {
+            return (caller, null);
+        }
+
+        if (!caller.HasPermission(PermissionKind.IsAdministrator))
+        {
+            return (null, StatusCode(StatusCodes.Status403Forbidden, "Only administrators can view other users' reports."));
+        }
+
+        return userManager.GetUserById(id) is { } other ? (other, null) : (null, NotFound("No such user."));
     }
 
     // API keys authenticate without a user, and every endpoint here is per-user

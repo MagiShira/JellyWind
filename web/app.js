@@ -133,6 +133,8 @@ function statusNotices(status) {
 }
 
 let session = 0;
+let viewing = null; // another user's id, when an administrator looks at their year
+const forViewed = () => (viewing ? `userId=${viewing}` : "");
 
 function fail(err) {
   stopSound();
@@ -153,7 +155,7 @@ async function start() {
   }
   await applyTheme();
 
-  const status = await api("Jellywind/Status");
+  const status = await api(`Jellywind/Status?${forViewed()}`);
   const notice = statusNotices(status);
   if (notice.blocking) {
     show(el("div", { class: "center stack" },
@@ -178,13 +180,23 @@ async function start() {
     } }, String(y))
   ));
 
+  const people = user.Policy?.IsAdministrator ? await api("Users") : [];
+  const viewed = people.find((p) => p.Id === viewing);
+  const picker = people.length > 1 && el("label", { class: "picker" }, "Whose year ",
+    el("select", { onchange: (e) => {
+      viewing = e.target.value === user.Id ? null : e.target.value;
+      restart();
+    } }, people.map((p) => el("option", { value: p.Id, selected: p.Id === (viewing ?? user.Id) }, p.Id === user.Id ? `${p.Name} (you)` : p.Name))),
+  );
+
   show(el("div", { class: "center stack" },
-    el("h1", {}, "Your year in music"),
+    el("h1", {}, viewed ? `${viewed.Name}'s year in music` : "Your year in music"),
     el("p", { class: "muted" }, `Hi ${user.Name}! Pick a year to look back on.`),
+    picker,
     yearButtons,
     notice.text && el("p", { class: "notice" }, notice.text),
     el("button", { class: "button", onclick: () => play(year) }, "Start"),
-    offlineImport(),
+    !viewing && offlineImport(),
   ));
 }
 
@@ -265,7 +277,7 @@ async function play(year) {
   soundButton.hidden = false;
   let report;
   try {
-    report = await api(`Jellywind/Report?year=${year}&timeZone=${encodeURIComponent(timeZone)}`);
+    report = await api(`Jellywind/Report?year=${year}&timeZone=${encodeURIComponent(timeZone)}&${forViewed()}`);
   } catch (err) {
     if (mine !== session) return;
     show(el("div", { class: "center stack" }, el("p", { class: "notice" }, `Couldn't build your report: ${err.message}`), el("button", { class: "button", onclick: restart }, "Back")));
@@ -276,7 +288,7 @@ async function play(year) {
   if (report.Totals.Plays === 0) {
     show(el("div", { class: "center stack" },
       el("h2", {}, `No listening recorded for ${year}.`),
-      el("p", { class: "muted" }, "Playback Reporting has no music plays for you in that year."),
+      el("p", { class: "muted" }, `Playback Reporting has no music plays for ${viewing ? "them" : "you"} in that year.`),
       el("button", { class: "button", onclick: restart }, "Pick another year"),
     ));
     return;
@@ -765,7 +777,7 @@ function buildSlides(r) {
       topTrack && el("p", {}, "Top song: ", el("b", {}, topTrack.Name)),
       topArtist && el("p", {}, "Top artist: ", el("b", {}, topArtist.Name)),
       el("div", { class: "actions" },
-        playlistButton(r, saved),
+        !viewing && playlistButton(r, saved),
         el("button", { class: "button secondary", onclick: () => shareImage(r) }, "Save as image"),
       ),
       el("div", { class: "actions" }, el("button", { class: "button", onclick: restart }, "Look back at another year")),

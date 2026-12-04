@@ -182,6 +182,8 @@ a { color: var(--primary); }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .years { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.picker { color: var(--muted); }
+.picker select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--divider); border-radius: var(--radius); padding: 6px 10px; margin-left: 6px; }
 .years .button[aria-pressed="false"] { background: var(--inherit-bg); color: var(--text); }
 
 .notice {
