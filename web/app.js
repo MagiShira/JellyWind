@@ -533,17 +533,12 @@ function quizSlide(tracks) {
     content: () => {
       const result = el("p", { "aria-live": "polite" });
       const reveal = () => {
-        for (const [i, b] of buttons.entries()) {
-          b.setAttribute("aria-disabled", "true");
-          if (options[i] === answer) {
-            b.classList.add("correct");
-            b.append(" ✓");
-          } else if (options[i] === picked) {
-            b.classList.add("wrong");
-            b.append(" ✗");
-          }
-        }
-        result.textContent = picked === answer ? "You know yourself well. Tap to continue." : "Not quite! Tap to see your real #1.";
+        const right = picked === answer;
+        for (const b of buttons) b.setAttribute("aria-disabled", "true");
+        const chosen = buttons[options.indexOf(picked)];
+        chosen.classList.add(right ? "correct" : "wrong");
+        chosen.append(right ? " ✓" : " ✗");
+        result.textContent = right ? "You know yourself well. Tap to continue." : "Not quite! Tap to find out.";
       };
       const buttons = options.map((track) => el("button", { class: "button secondary", onclick: (e) => {
         if (picked) return;
