@@ -120,14 +120,16 @@ function defaultYear(now = new Date()) {
   return now.getMonth() === 11 ? now.getFullYear() : now.getFullYear() - 1;
 }
 
-function statusNotices(status) {
-  if (!status.Installed) return { blocking: true, text: "Playback Reporting isn't installed on this server. Ask your server admin to install it; Jellywind needs it to know what you played and when." };
-  if (status.Status === "Restart") return { blocking: true, text: "Playback Reporting was just installed or updated. Your server admin needs to restart Jellyfin." };
-  if (status.Status === "Disabled") return { blocking: true, text: "Playback Reporting is disabled. Ask your server admin to enable it." };
-  if (status.Status !== "Active") return { blocking: true, text: "This version of Playback Reporting doesn't work with your Jellyfin server. Ask your server admin to update it." };
+function statusNotices(status, admin) {
+  const fix = (forAdmin, forUser) => (admin ? forAdmin : forUser);
+  if (!status.Installed) return { blocking: true, text: "Playback Reporting isn't installed on this server, and Jellywind needs it to know what was played and when. " + fix("Install it from the plugin catalog.", "Ask your server admin to install it.") };
+  if (status.Status === "Restart") return { blocking: true, text: "Playback Reporting was just installed or updated. " + fix("Restart Jellyfin to finish.", "Your server admin needs to restart Jellyfin.") };
+  if (status.Status === "Disabled") return { blocking: true, text: "Playback Reporting is disabled. " + fix("Enable it in Plugins.", "Ask your server admin to enable it.") };
+  if (status.Status !== "Active") return { blocking: true, text: "This version of Playback Reporting doesn't work with this Jellyfin server. " + fix("Update it from the plugin catalog.", "Ask your server admin to update it.") };
   const notes = [];
   if (status.RetentionMonths !== null && status.RetentionMonths !== -1 && status.RetentionMonths < 24) {
-    notes.push(`Playback Reporting only keeps ${count(status.RetentionMonths, "month")} of history, so older listening is gone. Ask your server admin to raise its retention to at least 2 years.`);
+    notes.push(`Playback Reporting only keeps ${count(status.RetentionMonths, "month")} of history, so older listening is gone. ` +
+      fix("Raise its retention in Playback Reporting's settings to at least 2 years.", "Ask your server admin to raise its retention to at least 2 years."));
   }
   return { blocking: false, text: notes.join(" ") };
 }
@@ -156,7 +158,7 @@ async function start() {
   await applyTheme();
 
   const status = await api(`Jellywind/Status?${forViewed()}`);
-  const notice = statusNotices(status);
+  const notice = statusNotices(status, user.Policy?.IsAdministrator);
   if (notice.blocking) {
     show(el("div", { class: "center stack" },
       el("h2", {}, "Jellywind can't run yet"),
