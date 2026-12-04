@@ -5,6 +5,7 @@ const app = document.getElementById("app");
 const backButton = document.getElementById("back");
 const soundButton = document.getElementById("sound");
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const REPO = "github.com/MagiShira/jellywind";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ICONS = {
   // Material Symbols paths, the icon set jellyfin-web uses
@@ -604,6 +605,7 @@ async function shareImage(report) {
     let s = String(value);
     while (ctx.measureText(s).width > maxWidth && s.length > 1) s = s.slice(0, -2) + "…";
     ctx.fillText(s, x, y);
+    return ctx.measureText(s).width;
   };
 
   text(`${report.UserName}'s`, 80, 200, 48, 400, color("--text-2"));
@@ -628,7 +630,9 @@ async function shareImage(report) {
   };
   list("Top songs", report.TopTracks.map((x) => `${x.Name} · ${x.Artist}`), 900);
   list("Top artists", report.TopArtists.map((x) => x.Name), 1360);
-  text("Jellywind", 80, 1840, 36, 700, color("--primary"));
+  text(server.replace(/^https?:\/\//, ""), 80, 1790, 34, 400, color("--text"));
+  const brand = text("Jellywind", 80, 1850, 32, 700, color("--primary"));
+  text(`· ${REPO}`, 80 + brand + 14, 1850, 32, 400, color("--text-2"), 920 - brand - 14);
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   const file = new File([blob], `jellywind-${report.Year}.png`, { type: "image/png" });
