@@ -13,13 +13,15 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.event.release.tag_name }}
+      NOTES: ${{ github.event.release.body }}
       BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet build -c Release
+      - run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - run: dotnet build -c Release -p:Version="$VERSION"
       - run: python3 -m venv .venv && .venv/bin/pip install -q pyyaml
       - run: .venv/bin/python .github/package.py
       - run: gh release upload "$TAG" jellywind_*.zip manifest.json --repo "$GITHUB_REPOSITORY" --clobber
